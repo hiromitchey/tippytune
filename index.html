@@ -1,0 +1,1689 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>チップチューン ライブ編集</title>
+<style>
+  :root { --bg:#12121a; --panel:#1c1c28; --line:#2e2e40; --fg:#e8e8f0; --dim:#8a8aa0; --acc:#7fffd4; --warn:#ff5c8a; --main:#ffd54f; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:14px/1.5 system-ui, sans-serif; }
+  h1 { font-size:18px; margin:0 0 12px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
+  button { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--dim); }
+  button.on { background:var(--acc); color:#000; border-color:var(--acc); }
+  button.mute.on { background:var(--warn); border-color:var(--warn); }
+  label { color:var(--dim); display:flex; gap:6px; align-items:center; }
+  select, #name { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; max-width:100%; }
+  #name { min-width:180px; }
+  .songbar { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .songbar button { background:var(--bg); }
+  #dirty { color:var(--main); font-size:12px; min-width:4em; }
+  #status { font-size:12px; color:var(--acc); }
+  #status.err { color:var(--warn); }
+
+  /* タイトルの右に曲のバー（縦のスペースを節約）。案内の文が伸びてもずれないよう省略表示 */
+  .topbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-bottom:12px; }
+  .topbar h1 { margin:0; white-space:nowrap; }
+  .topbar .songbar { flex:1 1 520px; min-width:0; margin:0; padding:4px 8px; }
+  #status { flex:1 1 0; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .rows { display:grid; gap:8px; }
+  button:disabled { opacity:.35; cursor:default; }
+  button:disabled:hover { border-color:var(--line); }
+
+  /* 左：チャンネルの一覧 ／ 右：ピアノロールと、選んだチャンネルの MML */
+  .workspace { display:grid; grid-template-columns:208px minmax(0, 1fr); gap:12px; align-items:start; }
+  /* 左の列は画面の高さまで。はみ出す分は列の中でスクロール（ページ全体はスクロールさせない） */
+  .leftcol { display:flex; flex-direction:column; gap:10px; position:sticky; top:8px; min-width:0; max-height:calc(100vh - 16px); overflow-y:auto; scrollbar-width:thin; }
+  .leftcol > * { flex:none; }
+  #chlist { display:flex; flex-direction:column; gap:6px; }
+  .chtab[hidden] { display:none; }
+  /* 左上：この曲で使う音源チップ（開き閉じ。見た目は楽器の欄と同じ） */
+  #chipsum { color:var(--dim); font-size:12px; }
+  .chipopts { display:grid; gap:6px; }
+  .chipopts label { display:grid; grid-template-columns:auto 1fr; gap:0 6px; align-items:start; color:var(--fg); cursor:pointer; }
+  .chipopts input { margin-top:4px; }
+  .chipopts small { display:block; color:var(--dim); font-size:12px; line-height:1.35; }
+  /* 左下：楽器（プリセット）。選ぶ → 試聴 → MML に入れる／書き換えて登録 */
+  /* 開き閉じの欄（音源・波形）：閉じているときは見出しの1行だけ */
+  .inst { padding:4px 8px; background:var(--panel); border:1px solid var(--line); border-radius:6px; color:var(--fg); margin:0; }
+  .inst[open] { display:grid; gap:6px; padding-bottom:8px; }
+  .inst > summary { cursor:pointer; list-style:none; user-select:none; color:var(--dim); padding:2px 0; }
+  .inst > summary::-webkit-details-marker { display:none; }
+  .inst > summary:hover, .inst[open] > summary { color:var(--fg); }
+  .inst > summary .mark { display:inline-block; width:1em; text-align:center; }
+  .inst select, .inst input, .inst textarea { width:100%; min-width:0; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:3px 6px; font:inherit; }
+  .inst textarea { font:12px/1.4 ui-monospace, Consolas, monospace; resize:vertical; }
+  .inst .btns { display:flex; gap:4px; }
+  .inst button { padding:3px 8px; background:var(--bg); white-space:nowrap; }
+  .inst .btns button:not(#instSave) { flex:1 1 0; }
+  #instMsg, #waveMsg { font-size:12px; color:var(--acc); min-height:2.8em; overflow-wrap:anywhere; }
+  #instMsg.warn, #waveMsg.warn { color:var(--warn); }
+  .inst[hidden] { display:none; }
+  /* 楽器のポップアップ：チャンネルのタブの 🎛 から、タブの横に出す */
+  .instpop { position:fixed; inset:auto; margin:0; width:300px; max-width:calc(100vw - 16px); padding:10px; display:none; gap:6px;
+    background:var(--panel); color:var(--fg); border:1px solid var(--line); border-left:4px solid var(--c, var(--acc)); border-radius:8px; box-shadow:0 8px 30px rgba(0,0,0,.5); }
+  .instpop:popover-open { display:grid; }
+  .instpop select, .instpop input, .instpop textarea { width:100%; min-width:0; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:3px 6px; font:inherit; }
+  .instpop textarea { font:12px/1.4 ui-monospace, Consolas, monospace; resize:vertical; }
+  .instpop .btns { display:flex; gap:4px; }
+  .instpop button { padding:3px 8px; background:var(--bg); white-space:nowrap; }
+  .instpop .btns button:not(#instSave) { flex:1 1 0; }
+  .instpophead { display:flex; align-items:center; justify-content:space-between; }
+  .instpophead button { padding:0 8px; }
+  /* WD-1 の波形を描く枠（64 段 × 0〜63） */
+  .wavecanvas { display:block; width:100%; height:96px; border-radius:4px; cursor:crosshair; }
+  #waveShapes button { padding:3px 2px; font-size:12px; }
+  #waveFmt { color:var(--dim); font-size:12px; }
+  #waveNow { color:#c6ff00; font-size:12px; font-family:ui-monospace, monospace; }
+  #waveLenRow[hidden] { display:none; }
+  /* 新規：ひな形を選ぶ */
+  .newdlg { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:16px; width:min(520px, calc(100vw - 32px)); }
+  .newdlg::backdrop, .tonedlg::backdrop { background:rgba(0,0,0,.55); }
+  /* 音色エディタ */
+  .tonedlg { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:14px 16px; width:min(920px, calc(100vw - 32px)); max-height:calc(100vh - 32px); }
+  .tonehead { display:flex; align-items:center; gap:12px; margin-bottom:8px; }
+  .tonehead h2 { margin:0; font-size:16px; flex:1 1 auto; }
+  .tonehead h2 small { color:var(--dim); font-weight:normal; font-size:12px; }
+  .tonegrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:10px; }
+  .tonesec { border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--bg); display:grid; gap:6px; }
+  .tonesec[hidden] { display:none; }
+  .tonesec header { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .tonesec header label { color:var(--fg); font-weight:bold; }
+  .tonesec header small { color:var(--dim); }
+  .tonesec.off canvas, .tonesec.off .tonectl { opacity:.35; }
+  .tonesec canvas { display:block; width:100%; height:110px; border-radius:4px; cursor:crosshair; }
+  .tonectl { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px; }
+  .tonectl button { padding:2px 8px; background:var(--panel); font-size:12px; }
+  .tonectl input[type=number] { width:4.2em; background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:2px 4px; font:inherit; }
+  .tonectl input[type=range] { width:140px; }
+  .tonectl output { min-width:5.5em; color:var(--fg); font-family:ui-monospace, monospace; }
+  .tonefoot { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
+  .tonefoot select { padding:3px 6px; }
+  #toneMML { flex:1 1 100%; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:12px/1.4 ui-monospace, Consolas, monospace; overflow-wrap:anywhere; color:var(--acc); }
+  #toneMsg { color:var(--warn); font-size:12px; }
+  .newdlg h2 { margin:0 0 10px; font-size:16px; }
+  .tpllist { display:grid; gap:6px; }
+  .tpllist label { display:grid; grid-template-columns:auto 1fr; gap:2px 8px; align-items:start; padding:8px 10px; border:1px solid var(--line); border-radius:6px; color:var(--fg); cursor:pointer; }
+  .tpllist label:has(input:checked) { border-color:var(--acc); background:#2b2b3e; }
+  .tpllist input { margin-top:3px; }
+  .tpllist small { display:block; color:var(--dim); font-size:12px; }
+  .tpllist .chips { color:var(--acc); }
+  .dlgbtns { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+  .chipopts select { width:auto; margin-top:4px; padding:1px 4px; }
+  .chtab { display:grid; grid-template-columns:1fr auto; gap:0 6px; align-items:center; padding:6px 8px; background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--c); border-radius:6px; cursor:pointer; user-select:none; }
+  .chtab:hover { border-color:var(--dim); border-left-color:var(--c); }
+  .chtab.on { background:#2b2b3e; border-color:var(--c); }
+  /* 1行目＝名前（横いっぱい）、2行目＝説明と 👁 M S。名前の行にボタンを置かないので折り返さない */
+  .chtab b { grid-column:1 / span 2; font-family:ui-monospace, monospace; white-space:nowrap; }
+  .chtab.main b { color:var(--main); }
+  .chtab small { grid-row:2; grid-column:1; min-width:0; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chtab .btns { grid-row:2; grid-column:2; display:flex; gap:4px; }
+  .chtab .btns button { padding:2px 7px; }
+  .chtab .btns button.vis, .chtab .btns button.instbtn, .chtab .btns button.wavebtn { padding:2px 5px; }
+  .chtab .btns button.instbtn.on, .chtab .btns button.wavebtn.on { background:var(--c); border-color:var(--c); }
+  .chtab .btns button.vis.on { background:var(--c); border-color:var(--c); }
+  .chtab .dot { color:var(--c); visibility:hidden; }
+  .chtab.sounding .dot { visibility:visible; }
+  /* 上のタブで「ロール／MML」を同じ場所に切り替える */
+  .mainpane, .viewarea { min-width:0; }
+  .viewtabs { display:flex; gap:4px; position:relative; z-index:1; margin-bottom:-1px; }
+  .viewtabs button { display:flex; align-items:center; gap:6px; padding:6px 16px; background:var(--bg); border-radius:6px 6px 0 0; }
+  .viewtabs button span { font-size:13px; color:var(--dim); }
+  .viewtabs button.on { background:var(--panel); border-color:var(--line); border-bottom-color:var(--panel); }
+  .viewtabs button.on span { color:var(--fg); }
+  .view-roll #rollbox { border-top-left-radius:0; }
+  .view-roll .rows, .view-mml #rollbox { display:none; }
+  /* MML 表示：入力欄の枠を画面の高さに合わせ（高さは fitRoll が決める）、長い MML は枠の中でスクロール。
+     色付けの層と入力欄は同じ枠の中で一緒にスクロールするので、位置はずれない */
+  .view-mml .rows { overflow:auto; border-radius:6px; }
+  .row[hidden] { display:none; }
+
+  /* 入力欄の裏に同じ文字を透明で並べ、再生中の音符だけ背景色を付ける */
+  .editor { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:6px; }
+  .row.main .editor { border-color:#5a5030; }
+  .editor textarea, .editor .hl {
+    margin:0; padding:8px; border:0;
+    font:13px/1.45 ui-monospace, Consolas, monospace;
+    white-space:pre-wrap; overflow-wrap:break-word; tab-size:4;
+  }
+  .editor .hl { position:absolute; inset:0; color:transparent; pointer-events:none; overflow:hidden; }
+  .editor textarea { position:relative; display:block; width:100%; min-height:48px; background:transparent; color:var(--fg); resize:none; overflow:hidden; outline:none; }
+  .hl .line { background:rgba(255,255,255,.05); }
+  .hl mark { color:transparent; background:rgba(127,255,212,.25); box-shadow:0 0 0 1px rgba(127,255,212,.5); border-radius:3px; }
+  .row.main .hl .line { background:rgba(255,213,79,.08); }
+  .row.main .hl mark { background:rgba(255,213,79,.5); box-shadow:0 0 0 2px var(--main); }
+
+  .progress { height:8px; background:var(--panel); border-radius:4px; overflow:hidden; flex:0 1 180px; min-width:60px; }
+  /* タブと同じ行の右側に再生まわり（再生ボタンの段をなくして1画面に収める） */
+  .viewbar { display:flex; align-items:flex-end; gap:12px; }
+  .transport { flex:1 1 auto; min-width:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px; padding-bottom:4px; }
+  .transport button { padding:4px 10px; }
+  #pos { min-width:6.5em; text-align:right; color:var(--dim); font-family:ui-monospace, monospace; font-size:12px; }
+  .progress div { height:100%; width:0; background:var(--acc); }
+  #errors { color:var(--warn); font-family:ui-monospace, monospace; white-space:pre-wrap; }
+  #cursor { color:var(--main); font-family:ui-monospace, monospace; min-height:1.5em; }
+  .tip { color:var(--dim); font-size:12px; margin:4px 0 12px; }
+  details { margin-top:16px; color:var(--dim); }
+  table { border-collapse:collapse; }
+  td { padding:2px 12px 2px 0; }
+  code { color:var(--fg); }
+  /* ピアノロール */
+  #rollbox { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; margin-bottom:12px; }
+  #rollbox > summary { cursor:pointer; color:var(--dim); }
+  .roll-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0; }
+  .roll-bar select { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:2px 6px; font:inherit; }
+  /* ピアノロールの下の1行：高さ固定、はみ出す文は省略（打ち込み中に画面がずれないように） */
+  .roll-status { display:flex; gap:16px; align-items:center; height:22px; margin-top:4px; font-size:12px; overflow:hidden; }
+  .roll-info { flex:0 1 auto; min-width:0; color:var(--dim); font-family:ui-monospace, monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .roll-bar input[type=number] { width:4.5em; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:4px; padding:2px 4px; font:inherit; }
+  .roll-bar button { padding:2px 10px; background:var(--bg); }
+  .roll-sep { align-self:stretch; width:1px; background:var(--line); margin:0 4px; }
+  .roll-msg { flex:1 1 0; min-width:0; color:var(--acc); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:right; }
+  .roll-msg.warn { color:var(--warn); }
+  .roll-scroll { position:relative; height:340px; overflow:auto; border-radius:4px; background:#14141c; user-select:none; }
+  .roll-scroll canvas { position:sticky; left:0; top:0; display:block; }
+  .roll-spacer { position:absolute; left:0; top:0; pointer-events:none; }
+
+  @media (max-width:700px) {
+    .workspace { grid-template-columns:1fr; }
+    .leftcol { position:static; max-height:none; overflow:visible; }
+    #chlist { flex-direction:row; overflow-x:auto; }
+    .chtab { min-width:140px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+<h1>チップチューン ライブ編集 <small style="color:var(--dim)">CORE-4 4ch + EX-6 3ch</small></h1>
+
+<div class="bar songbar">
+  <label>曲 <select id="songs"></select></label>
+  <input id="name" placeholder="曲名" spellcheck="false">
+  <span id="dirty"></span>
+  <button id="new">新規</button>
+  <button id="save" title="Ctrl+S">保存</button>
+  <button id="dup">複製保存</button>
+  <span id="status"></span>
+</div>
+</header>
+
+<div class="workspace">
+  <div class="leftcol">
+    <details class="inst" id="chipsbox">
+      <summary title="この曲で使う音源チップを選ぶ"><span class="mark">＋</span> 音源 <span id="chipsum"></span></summary>
+      <div class="chipopts" id="chipopts"></div>
+    </details>
+    <nav id="chlist" aria-label="チャンネル"></nav>
+  </div>
+  <div class="mainpane view-roll" id="mainpane">
+    <div class="viewbar">
+      <nav class="viewtabs" aria-label="表示">
+        <button data-view="roll" title="ピアノロール">🎹<span>ロール</span></button>
+        <button data-view="mml" title="MML のコード">📝<span>MML</span></button>
+      </nav>
+      <div class="transport">
+        <button id="play">▶ 再生</button>
+        <button id="stop">■ 停止</button>
+        <button id="loop" class="on">↻ ループ</button>
+        <label>音量 <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+        <div class="progress"><div id="prog"></div></div>
+        <span id="pos" title="再生位置">停止中</span>
+      </div>
+    </div>
+    <div class="viewarea">
+      <section id="rollbox"><div id="roll"></div></section>
+      <div class="rows" id="rows"></div>
+      <div id="errors"></div>
+      <div id="cursor"></div>
+    </div>
+  </div>
+</div>
+
+<p class="tip">曲は songs/曲名.json に保存（Ctrl+S）。ピアノロールや入力欄の音符をクリックすると、何小節目の何拍目かを表示します。 <a href="examples/game/" style="color:var(--acc)">🎮 ゲームで使う例</a></p>
+
+<details>
+  <summary>MML の書き方</summary>
+  <table>
+    <tr><td><code>T150</code></td><td>テンポ（どのチャンネルに書いても全体に効く）</td></tr>
+    <tr><td><code>M3/4</code></td><td>拍子（曲の頭に1回。どのチャンネルに書いても全体に効く。省くと 4/4）。変わるのは<b>小節の長さ</b>だけ：小節の表示・ピアノロールの小節線・打ち込みの範囲・参照 <code>{p1 13-20}</code> の小節番号。音長は拍子に関係なく <code>1</code> が全音符なので、3/4 の1小節休みは <code>r2.</code>。<code>M6/8</code> なども書ける</td></tr>
+    <tr><td><code>O4</code> <code>&gt;</code> <code>&lt;</code></td><td>オクターブ／1つ上／1つ下</td></tr>
+    <tr><td><code>L8</code></td><td>既定の音長</td></tr>
+    <tr><td><code>c d e f g a b</code> <code>+ # -</code></td><td>音階とシャープ／フラット。<code>c4.</code> 付点、<code>c4&amp;c16</code> タイ</td></tr>
+    <tr><td><code>r</code></td><td>休符</td></tr>
+    <tr><td><code>V12</code></td><td>音量 0〜15（saw だけ 0〜63。42を超えると歪む）</td></tr>
+    <tr><td><code>@0</code></td><td>音色。CORE-4 Pulse 0〜3（12.5/25/50/75%）、EX-6 Pulse 0〜7、Noise は <code>@1</code> で金属音、WD-1 は音量の段階 0〜3（0 が最大）、SQ-3 はミキサー（0 矩形波・1 ノイズ・2 両方・3 どちらも切る）、FM-6 は音色 0〜15、SMP-1 はサンプル 0〜4</td></tr>
+    <tr><td><code>@v{15 12 9 7}</code></td><td>音量の推移（1/60秒ごと、最後の値を保持）。V を最大値とした割合で効く</td></tr>
+    <tr><td><code>@d{2 1 0}</code></td><td>デューティの推移（1/60秒ごと）。<code>@0</code> などを書くと解除</td></tr>
+    <tr><td><code>@r2</code></td><td>余韻。ノートオフ後、何フレームごとに音量を1下げるか（0で即切る。三角波は不可）</td></tr>
+    <tr><td><code>@m20,22,9</code></td><td>ビブラート：遅延フレーム, 深さ(セント), 1周のフレーム数。<code>@m0,0</code> で解除</td></tr>
+    <tr><td><code>@p{12 7 3 0}</code></td><td>音程の推移（1/60秒ごと、半音単位、最後の値を保持）。タム・しゃくり上げ・レーザーに。noi では周期がずれる（＋で低く）。<code>@p{}</code> で解除</td></tr>
+    <tr><td><code>@a{0 4 7}</code></td><td>アルペジオ（1/60秒ごとに半音単位で音程を回す、繰り返す）。1音で和音に聞かせる。<code>@a{}</code> で解除</td></tr>
+    <tr><td><code>@w{0 8 16 …}</code></td><td>波形。wd：0〜63 を 64 個（少なければ引き伸ばす） ／ w1〜w8：0〜15 を 4〜64 個（並べた数が波形の長さ）</td></tr>
+    <tr><td><code>@f24,600</code> <code>@f{0 1 2 3 …}</code></td><td>WD-1 の変調（ビブラートやベルのような金属っぽさ）。<code>@f深さ,速さ</code>（深さ 0〜63、速さ 0〜4095、<code>@f0</code> で解除）と、変調テーブル（0〜7 を 32 個：0=そのまま 1=+1 2=+2 3=+4 4=0に戻す 5=−4 6=−2 7=−1）。<b>表の上下の合計を 0 にする</b>（ずれると音程が下や上にかたよる。例 <code>@f{2 2 2 2 2 2 2 2 6 …(16 個) 2 2 2 2 2 2 2 2}</code>）。ベルっぽくするなら速さを 2000〜4000 にして、音量の変化を長く響かせる。WD-1 は実機どおり 2kHz より上が削れ、A6（約 1747Hz）より高い音は出ないので、キンとした高い音は苦手。wd だけ</td></tr>
+    <tr><td><code>@b8</code> <code>@b10,1</code></td><td>SQ-3 のブザー：エンベロープを音の高さで回して太い音に。形（8 のこぎり下り・10 三角・12 のこぎり上り・14 三角逆）,オクターブ。ふつうは <code>@3</code>（矩形波とノイズを切る）と組み合わせる。<code>@b0</code> で解除。エンベロープは 3ch で共有。s1〜s3 だけ</td></tr>
+    <tr><td><code>@n12</code></td><td>SQ-3 のノイズの高さ 0〜31（小さいほど高い、3ch で共有）。<code>@1</code>（ノイズだけ）か <code>@2</code>（矩形波＋ノイズ）で鳴る。s1〜s3 だけ</td></tr>
+    <tr><td><code>@3</code> <code>@k{…}</code></td><td>FM-6（f1〜f6）：<code>@1</code>〜<code>@15</code> は内蔵の音色（1 ベル 2 ギター 3 エレピ 4 フルート 5 クラリネット 6 シンセ 7 トランペット 8 オルガン 9 ベル 10 ビブラフォン 11 マリンバ 12 トゥッティ 13 フレットレス 14 シンセベース 15 スイープ）。<code>@k{8 バイト}</code> で自作（FM 音源 と同じ並び、<code>@0</code> で呼び出す）</td></tr>
+    <tr><td><code>@0</code>〜<code>@4</code>（smp）</td><td>SMP-1 のサンプル：0 キック 1 スネア 2 ハイハット 3 タム 4 クラップ。音の高さで再生の速さ（a4 が最速、半音下がるごとに遅く・低く。n0〜n15 で段を直接）。音量は無く、離しても最後まで鳴る</td></tr>
+    <tr><td><code>$lead = ...</code> <code>$lead</code></td><td>マクロ。行頭で定義すると全チャンネルで使える</td></tr>
+    <tr><td><code>@e3</code></td><td>実機のハードウェア減衰（p1 / p2 / noi）。0で固定音量、数字が小さいほど速く減衰</td></tr>
+    <tr><td><code>q6</code></td><td>ゲートタイム 1〜8（小さいほど音を短く切る）</td></tr>
+    <tr><td><code>n60</code> <code>n9,16</code></td><td>MIDIノート番号で直接指定。Noise では n0〜n15 が周期（小さいほど高い）</td></tr>
+    <tr><td><code>[ ... ]4</code></td><td>ループ（入れ子可）</td></tr>
+    <tr><td><code>*</code></td><td>曲のループ位置。2周目からここに戻る（全チャンネル同じ位置に置く）</td></tr>
+    <tr><td><code>{p1 13-20 &gt;16}</code></td><td>他のチャンネルの参照。p1 の 13〜20小節の音を 16分遅らせてここに入れる（ディレイ）。音色・音量はこのチャンネルのもの。<code>&gt;16</code> を省くとそのままコピー。参照元を直すと自動でついてくる</td></tr>
+    <tr><td><code>; コメント</code> <code>|</code></td><td>行末までコメント／区切り（無視される）</td></tr>
+  </table>
+  <p><b>🎹 ピアノロール</b></p>
+  <table>
+    <tr><td>BPM</td><td>曲の最初のテンポ。数値を変えて Enter で、MML の最初の T を書き換える（T が無ければ p1 の頭に足す）</td></tr>
+    <tr><td>拍子</td><td>4/4・3/4・2/4・5/4・6/8・9/8・12/8・3/8 から選ぶ。MML の <code>M</code>（例 <code>M3/4</code>）を書き換える（書いてある <code>M</code> はぜんぶ。無ければ先頭に足す。4/4 は省略と同じなので足さない）。1 小節の長さが変わるので、ピアノロールの目盛りと打ち込みの範囲もそれに合わせて変わる</td></tr>
+    <tr><td>音源</td><td>左上の「＋ 音源」で、この曲で使う音源チップを選ぶ（CORE-4 は必ず使う。WaveMem はチャンネル数 1〜8 も選ぶ。多いほど 1ch の音は小さい）。外したチップのチャンネルは一覧から消え、鳴らさない（MML が書いてあるときは確認してから消す）。曲ファイルに保存される</td></tr>
+    <tr><td>見る</td><td>左の一覧でチャンネルを切り替え。👁 を押したチャンネルはピアノロールに重ねて表示（いくつでも）。「スケール」で使える音の行が明るくなる</td></tr>
+    <tr><td>クリック</td><td>音符＝鳴らして MML の該当箇所を選択 ／ 鍵盤＝その高さを鳴らす ／ 小節番号＝その小節から再生</td></tr>
+    <tr><td>そのまま編集</td><td>ロールの空いたところをクリックすると、その小節（ループの中ならそのループの全部の回）が編集中になって音が置ける。音符のドラッグ・右クリックもそのまま使える。Ctrl+Z は小節をまたいでさかのぼる</td></tr>
+    <tr><td>打ち込み</td><td>小節の範囲（小節番号の Shift+クリックでも選べる）を入れて「✏️ 打ち込み」。打ち込むたびに MML の行を書き換える</td></tr>
+    <tr><td>マウス</td><td>空いたところ＝置く（ドラッグで長さ） ／ 音符をドラッグ＝移動 ／ 右端をドラッグ＝長さ ／ 右クリック＝削除</td></tr>
+    <tr><td>キー</td><td>Ctrl+Z 元に戻す ／ Ctrl+Shift+Z・Ctrl+Y やり直す ／ 選んだ音符を Delete 削除・←→ 移動・↑↓ 半音・Shift+↑↓ オクターブ</td></tr>
+    <tr><td>空のチャンネル・曲の後ろ</td><td>音符がまだ無いチャンネルや、チャンネルの終わりより後ろの小節も打ち込める。MML の末尾に行を足す（間は休符で埋める）</td></tr>
+    <tr><td>反映できない範囲</td><td>ループの中や、音量・音色の指定がある行など。理由が出るので、打ち込んでから「カーソル位置に挿入」か「MML をコピー」</td></tr>
+  </table>
+  <p><b>🎛 楽器</b></p>
+  <table>
+    <tr><td>選ぶ</td><td>チャンネルのタブの 🎛 を押すと、そのチャンネルの楽器がポップアップで出る。一覧には<b>そのチャンネルで使える楽器だけ</b>（用意した楽器はそのチャンネル向け、登録した楽器・この曲のマクロはそのチャンネルで読めるもの）。「この曲のマクロ」は、曲の中のマクロのうち音符を含まないもの</td></tr>
+    <tr><td>▶ 試聴</td><td>選んでいるチャンネルで1音鳴らす。中身の欄を書き換えるとその音で鳴る</td></tr>
+    <tr><td>MML に入れる</td><td>チャンネルの頭（先頭のコメントのあと）に定義 <code>$名前 = …</code> を足し、MML でカーソルを置いた位置（無ければ最初の行の頭）に <code>$名前</code> を入れる。同じ中身の定義が曲にあればそれを使い、同じ名前で中身が違えば名前に数字を付ける</td></tr>
+    <tr><td>〰 波形</td><td>wd・w1〜w8 のタブの 〰 を押すと、波形のポップアップが出る。WD-1 は 64 段・0〜63、WaveMem は長さを選んで 0〜15 の波形をドラッグで描く（正弦・三角・のこぎり・矩形のひな形から始めてもよい）。▶ 試聴、「MML に入れる」で <code>$名前 = @w{…}</code> を足してカーソル位置に <code>$名前</code>。曲の中の <code>@w{…}</code> を読み込んで描き直せる。ピアノロールの帯の段に波形が替わる位置の札（〰$名前）が出て、クリックするとその波形を表示。再生中は見出しに「いま $名前」</td></tr>
+    <tr><td>🎚 音色エディタ</td><td>🎛 楽器の「絵で編集」。音色（@0〜）・音量の変化・音程の変化・アルペジオをグラフでなぞって描き、ビブラート・余韻はつまみで。よく使う形のボタンもある。描くと🎛 楽器の中身の欄が変わり、そのまま試聴・MML に入れる・登録ができる</td></tr>
+    <tr><td>登録</td><td>中身を書き換え、名前を付けて登録 → <code>presets.json</code> に保存され、どの曲からも選べる</td></tr>
+  </table>
+</details>
+
+<div id="wavePop" class="instpop" popover aria-label="波形">
+  <div class="instpophead"><b>〰 <span id="waveCh"></span> の波形 <span id="waveFmt"></span></b><span id="waveNow" title="再生中に鳴っている波形"></span><button id="wavePopClose" title="閉じる">✕</button></div>
+      <label id="waveLenRow" title="WaveMem の波形の長さ（段数）。短いほど明るくざらついた音">長さ
+        <select id="waveLen"><option>8</option><option>16</option><option selected>32</option><option>64</option></select>
+      </label>
+      <canvas id="waveCanvas" class="wavecanvas" aria-label="波形（ドラッグで描く）"></canvas>
+      <div class="btns" id="waveShapes"></div>
+      <select id="waveSel" title="曲の中の @w{…} を読み込んで描き直す"></select>
+      <div class="btns"><button id="wavePlay" title="描いている波形で wd を鳴らす">▶ 試聴</button></div>
+      <div class="btns">
+        <input id="waveName" spellcheck="false" value="wave1" title="マクロの名前（英字・数字・_）">
+        <button id="waveInsert" title="定義 $名前 = @w{…} と呼び出し $名前 を wd の MML に入れる">MML に入れる</button>
+      </div>
+      <div id="waveMsg"></div>
+</div>
+
+<div id="instPop" class="instpop" popover aria-label="楽器">
+  <div class="instpophead"><b>🎛 <span id="instCh"></span> の楽器</b><button id="instPopClose" title="閉じる">✕</button></div>
+      <select id="instSel" title="用意した楽器・登録した楽器・この曲のマクロ"></select>
+      <textarea id="instBody" rows="3" spellcheck="false" title="楽器の中身。書き換えてから試聴・MML に入れる・登録ができる"></textarea>
+      <div class="btns">
+        <button id="instPlay" title="選んでいるチャンネルで鳴らす">▶ 試聴</button>
+        <button id="instInsert" title="定義 $名前 = … と呼び出し $名前 を、選んでいるチャンネルの MML に入れる">MML に入れる</button>
+      </div>
+      <button id="toneOpen" title="音量の変化・音程の変化・アルペジオ・ビブラートなどを、グラフとつまみで作る">🎚 絵で編集（音色エディタ）</button>
+      <div class="btns">
+        <input id="instName" spellcheck="false" placeholder="名前" title="マクロの名前（英小文字で始まる英小文字・数字・_）">
+        <button id="instSave" title="名前を付けて presets.json に登録（どの曲からも使える）">登録</button>
+      </div>
+      <div id="instMsg"></div>
+</div>
+
+<dialog id="toneDlg" class="tonedlg" aria-label="音色エディタ">
+  <div class="tonehead">
+    <h2>🎚 音色エディタ <small id="toneCh"></small></h2>
+    <button id="toneClose">閉じる</button>
+  </div>
+  <div class="tonegrid">
+    <section class="tonesec" id="toneDutySec">
+      <header><label for="toneDuty">音色（@0〜）</label><small id="toneDutyHelp"></small></header>
+      <div class="tonectl"><label><input type="checkbox" id="toneDutyOn"> 指定する</label><select id="toneDuty"></select></div>
+    </section>
+    <section class="tonesec" id="toneVibSec">
+      <header><label><input type="checkbox" id="toneVibOn"> ビブラート（@m）</label><small>音程を細かく揺らす</small></header>
+      <div class="tonectl"><span>遅れ</span><input type="range" id="toneVibDelay" min="0" max="60"><output id="toneVibDelayOut"></output></div>
+      <div class="tonectl"><span>深さ</span><input type="range" id="toneVibDepth" min="1" max="100"><output id="toneVibDepthOut"></output></div>
+      <div class="tonectl"><span>速さ</span><input type="range" id="toneVibSpeed" min="2" max="30"><output id="toneVibSpeedOut"></output></div>
+      <header><label><input type="checkbox" id="toneRelOn"> 余韻（@r）</label><small>音を離したあと、音量が 1 下がるまでのフレーム数（大きいほど長い）</small></header>
+      <div class="tonectl"><input type="range" id="toneRel" min="0" max="15"><output id="toneRelOut"></output></div>
+    </section>
+  </div>
+  <div class="tonegrid" id="toneEnvs" style="margin-top:10px"></div>
+  <div class="tonefoot">
+    <label>試聴する高さ <select id="toneNote"></select></label>
+    <label>長さ <select id="toneLen"><option value="0.3">0.3 秒</option><option value="0.8" selected>0.8 秒</option><option value="1.5">1.5 秒</option></select></label>
+    <button id="tonePlay" class="on">▶ 試聴</button>
+    <label><input type="checkbox" id="toneAuto" checked> 描くたびに鳴らす</label>
+    <span id="toneMsg"></span>
+    <div id="toneMML" title="この音色の MML（🎛 楽器の中身の欄と同じ）"></div>
+  </div>
+</dialog>
+
+<dialog id="newDlg" class="newdlg" aria-label="新しい曲">
+  <form method="dialog">
+    <h2>新しい曲 — ひな形を選ぶ</h2>
+    <div class="tpllist" id="tplList"></div>
+    <div class="dlgbtns">
+      <button value="cancel">やめる</button>
+      <button value="ok" class="on" id="tplOk">この形で始める</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module">
+import { Chiptune, CHANNELS, CHIPS, CHANNEL_LABEL, chipOf, parseChip, normalizeChips, chipCount, withChip, chipChannels, resolveChips, parseMML, settingsAt, ticksPerBar, setTicksPerBar, wholeTicks } from './src/index.js';
+import { DEMO, DEMO_BRIGHT, DEMO_MINOR } from './demo-song.js';
+import { PianoRoll, CH_COLOR, noteAtTextPos } from './ui/roll.js';
+import { locate, replaceRange, locateAppend, appendRange, mmlFor, locateLoop, replaceLoopBody, setTempo, setMeter } from './ui/mmledit.js';
+import { BUILTIN, PRESET_NAME, songMacros, insertPreset, previewSetup, instrumentsFor } from './ui/presets.js';
+import { WaveEditor, SHAPES, resample, waveToMML, waveFromMML } from './ui/wave.js';
+import { TEMPLATES, DEFAULT_TEMPLATE } from './ui/templates.js';
+import { parseTone, toneToMML, dutyOptions, ENVELOPES, resize } from './ui/tone.js';
+import { BarEditor } from './ui/bars.js';
+
+const LABEL = CHANNEL_LABEL;
+const MAIN = 'p1';
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+const DEMOS = [
+  ['デモ：疾走24小節', DEMO],
+  ['デモ：明るい8小節', DEMO_BRIGHT],
+  ['デモ：マイナー8小節', DEMO_MINOR],
+];
+const EMPTY = Object.fromEntries(CHANNELS.map(ch => [ch, '']));
+
+// ---- 作業中の状態（ブラウザに退避。ファイルへの保存は「保存」で） ----
+const WORK_KEY = 'chiptune.work.v1';
+const OLD_KEY = 'chiptune.mml.v4';       // 保存機能を付ける前の作業内容
+// 保存した内容と比べるための文字列：空でないチャンネルの MML ＋ 使う音源チップ（c を省くと中身から決める）。
+// 空のチャンネルは入れない（チャンネルを足しても、今までの曲が「変更あり」にならないように）
+const snapshot = (s, c) => JSON.stringify([Object.fromEntries(CHANNELS.filter(ch => s[ch]).map(ch => [ch, s[ch]])), resolveChips(s, c)]);
+
+// file = songs/ にある曲名（未保存なら null）。version = 開いた・保存したときの版（別のところで保存されたら変わる）
+const cur = { file: null, savedText: '', version: null };
+let song = { ...EMPTY };
+let chips = ['core', 'ex6'];   // この曲で使う音源チップ（曲ファイルの chips）
+let songList = [];
+
+function loadWork() {
+  try {
+    const w = JSON.parse(localStorage.getItem(WORK_KEY));
+    if (w?.song) return w;
+  } catch {}
+  try {
+    const old = JSON.parse(localStorage.getItem(OLD_KEY));
+    if (old) return { song: { ...EMPTY, ...old }, file: null, name: '', savedText: '', restored: true };
+  } catch {}
+  return { song: { ...DEMO }, file: null, name: DEMOS[0][0], savedText: snapshot(DEMO) };
+}
+function saveWork() {
+  try {
+    localStorage.setItem(WORK_KEY, JSON.stringify({ song, chips, file: cur.file, name: $('name').value, savedText: cur.savedText, version: cur.version }));
+  } catch {}
+}
+const isDirty = () => snapshot(song, chips) !== cur.savedText;
+
+// ---- ピアノロール（MML を解析した結果を表示するだけ） ----
+let lastParse = null;      // 最後に解析した結果（ピアノロールに表示中のもの）
+let parseDirty = false;    // 入力してからまだ解析していない（音符の位置がずれている）
+
+const roll = new PianoRoll($('roll'), {
+  // 音符のクリック：鳴らして MML で選ぶ（silent：そのまま編集で押したときにもう鳴らしたので鳴らさない）
+  onNoteClick: (ch, n, { silent = false } = {}) => { if (!silent) auditionNote(ch, n); selectInText(ch, n); },
+  onKeyClick: (ch, midi) => audition(ch, midi, roll.tickAtCenter(), 0.4),
+  onBarClick: tick => play(tick),
+  onPreview: (ch, midi, tick) => audition(ch, midi, tick, 0.25),
+  // 波形の替わり目の印：名前と、クリックしたとき「＋ 波形」に表示
+  waveLabel: (ch, e) => waveLabel(ch, e),
+  onWaveMarkClick: (ch, m) => showWaveMark(ch, m),
+
+  // ループの帯をクリック：MML の入力欄でその [ … ]n を選択する
+  onLoopClick: (ch, lp) => {
+    const text = song[ch];
+    const bars = `${Math.floor(lp.start / ticksPerBar) + 1}〜${Math.ceil(lp.end / ticksPerBar)}小節`;
+    if (text[lp.pos] !== '[') {        // マクロの中に書かれたループ
+      $('cursor').textContent = `ループ：${ch} ×${lp.n}（${bars}）。マクロ「${text.slice(lp.pos).match(/^\$\w+/)?.[0] ?? ''}」の中に書かれています`;
+      return;
+    }
+    let depth = 0, close = -1;
+    for (let i = lp.pos; i < text.length; i++) {
+      if (text[i] === ';') { const nl = text.indexOf('\n', i); if (nl < 0) break; i = nl; continue; }
+      if (text[i] === '[') depth++;
+      else if (text[i] === ']' && --depth === 0) { close = i; break; }
+    }
+    if (close < 0) return;
+    let end = close + 1;
+    while (/\d/.test(text[end] ?? '')) end++;
+    if (ch !== currentCh) selectChannel(ch);
+    const ta = rows[ch].ta;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(lp.pos, end);
+    const body = text.slice(lp.pos, end).replace(/\s+/g, ' ');
+    $('cursor').textContent = `ループ：${ch} ${lineOf(text, lp.pos)}行目「${body.length > 40 ? body.slice(0, 40) + '…' : body}」×${lp.n}（${bars}）`;
+  },
+
+  // 打ち込み：小節の範囲を開く。MML の行を置き換えられないときも、今の音符を出して「挿入／コピー」で使えるようにする
+  onEditOpen: (ch, bar0, bar1) => {
+    const loc = locate(song, ch, bar0, bar1);
+    if (loc.ok) return loc;
+    // 音符がまだ無いチャンネル・チャンネルの終わりより後ろ：MML の末尾に足す形で打ち込む
+    const app = locateAppend(song, ch, bar0, bar1);
+    if (app.ok) return app;
+    const r = lastParse ?? analyze();
+    const t0 = bar0 * ticksPerBar, t1 = bar1 * ticksPerBar;
+    const notes = (r.notes[ch] || [])
+      .filter(n => n.tick >= t0 && n.tick < t1)
+      .map(n => ({ tick: n.tick - t0, len: Math.min(n.end, t1) - n.tick, midi: n.midi }));
+    return { ok: false, reason: loc.reason, t0, t1, bars: bar1 - bar0, notes, widened: false };
+  },
+  // 打ち込むたびに、その範囲の行を置き換える
+  // 履歴の位置ごとに書き換え後の MML を覚えておき、元に戻す／やり直すでは覚えた文字をそのまま戻す
+  // （一番最初の状態は、手で書いてあった元の MML がそのまま戻る）
+  onEdit: (ch, notes, edit, meta = {}) => {
+    edit.texts ??= [song[ch]];
+    if (meta.restore != null && edit.texts[meta.restore] != null) {
+      setChannelText(ch, edit.texts[meta.restore], { fromRoll: true });
+      return;
+    }
+    let text;
+    if (edit.append) {
+      // チャンネルの後ろに足す：開いたときの MML に、毎回作り直した行を足す
+      text = appendRange(edit.append, notes);
+    } else if (edit.loop) {
+      // ループの中：[ … ]n の中身だけを書き換える（全部の回に反映）
+      const loc = locateLoop(song, ch, edit.loop);
+      if (!loc.ok || loc.t0 !== edit.t0 || loc.len !== edit.t1 - edit.t0) { roll.editFailed(loc.reason ?? 'ループが変わった'); return; }
+      text = replaceLoopBody(song[ch], loc, notes);
+    } else {
+      const loc = locate(song, ch, edit.t0 / ticksPerBar, edit.t1 / ticksPerBar);
+      if (!loc.ok || loc.t0 !== edit.t0 || loc.t1 !== edit.t1) { roll.editFailed(loc.reason ?? '範囲が変わった'); return; }
+      text = replaceRange(song[ch], loc, notes);
+    }
+    setChannelText(ch, text, { fromRoll: true });
+    if (meta.index != null) {
+      edit.texts.length = meta.index;
+      edit.texts[meta.index] = text;
+    }
+  },
+  // BPM：MML の最初の T を書き換える（手で入力したときと同じく、保存・解析・再生中なら鳴り直し）
+  onTempoChange: bpm => {
+    const r = setTempo(song, bpm);
+    if (roll.edit?.ch === r.ch) roll.closeEdit('テンポを変えたので、打ち込みを閉じました');
+    setChannelText(r.ch, r.text);
+    status(`テンポを ${r.bpm} にしました（${r.ch} の${r.inserted ? '先頭に T を足しました' : ' T を書き換えました'}）`);
+  },
+  // 拍子：MML の M を書き換える（書いてある M はぜんぶ。無ければ足す）。小節の長さが変わるので打ち込みは閉じる
+  onMeterChange: meter => {
+    const r = setMeter(song, meter);
+    if (!r.meter) { status(`拍子 ${meter} は使えません`, true); return; }
+    if (!r.changed.length) { status(`拍子は ${meter} です（M を書いていないときは 4/4）`); return; }
+    if (roll.edit) roll.closeEdit('拍子を変えたので、打ち込みを閉じました');
+    for (const { ch, text } of r.changed) setChannelText(ch, text);
+    const where = r.changed.map(c => c.ch).join('・');
+    status(`拍子を ${meter} にしました（${where} の${r.inserted ? '先頭に M を足しました' : ' M を書き換えました'}）`);
+  },
+  // ループの帯のクリック：ループの中を打ち込めるか調べて開く
+  onEditOpenLoop: (ch, loop) => locateLoop(song, ch, loop),
+  onEditInsert: (ch, notes, edit) => {
+    const ta = rows[ch].ta;
+    const pos = ta.selectionStart ?? ta.value.length;
+    setChannelText(ch, ta.value.slice(0, pos) + mmlFor(notes, edit.bars) + ta.value.slice(pos));
+  },
+  onEditCopy: async (ch, notes, edit) => {
+    await copyToClipboard(mmlFor(notes, edit.bars));
+    roll.message('MML をコピーしました');
+  },
+});
+
+// 開発用：ブラウザのコンソールから状態を覗けるように
+window.chiptune = { roll, get song() { return song; } };
+
+// ピアノロールの打ち込みでチャンネルの MML を書き換える（入力欄・保存・解析・再生を、手で入力したときと同じに）
+// fromRoll：ピアノロールの打ち込みから。それ以外で書き換えたら、ロールの元に戻す（小節をさかのぼる履歴）は捨てる
+function setChannelText(ch, text, { fromRoll = false } = {}) {
+  if (!fromRoll) roll.forgetHistory(ch);
+  const r = rows[ch];
+  r.ta.value = text;
+  song[ch] = text;
+  r.stale = true;
+  highlight(ch, null);
+  grow(r.ta);
+  updateMeta();
+  saveWork();
+  analyze();
+  if (playing) schedule();
+}
+
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const t = document.createElement('textarea');
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    document.execCommand('copy');
+    t.remove();
+  }
+}
+
+// その時点の音色で1音鳴らす
+async function audition(ch, midi, tick, seconds) {
+  await ensureCt();
+  const events = (lastParse ?? analyze()).events;
+  const setup = settingsAt(events, tick, ch).filter(e => e.type !== 'tempo');
+  ct.preview(ch, midi, { setup, seconds });
+}
+
+// 音符はその長さぶん鳴らす（長すぎる音は1.2秒で切る）
+function auditionNote(ch, n) {
+  const events = (lastParse ?? analyze()).events;
+  const tempo = settingsAt(events, n.tick, ch).find(e => e.type === 'tempo')?.value ?? 120;
+  const seconds = (n.end - n.tick) / (wholeTicks / 4) * 60 / tempo;
+  audition(ch, n.midi, n.tick, Math.min(1.2, Math.max(0.08, seconds)));
+}
+
+// ピアノロールでクリックした音符を、MML の入力欄で選択する（ページはスクロールしない）
+function selectInText(ch, n) {
+  if (parseDirty) return;
+  if (ch !== currentCh) selectChannel(ch);
+  const ta = rows[ch].ta;
+  ta.focus({ preventScroll: true });
+  ta.setSelectionRange(n.from, n.to);
+  if (!playing) { rows[ch].key = null; highlight(ch, n); }
+  $('cursor').textContent = `選択：${noteLabel(ch, n, ta.value)} → ${where(n.tick)}`;
+}
+
+const barStart = tick => tick == null ? 0 : Math.floor(tick / ticksPerBar) * ticksPerBar;
+
+// ---- 入力欄 ----
+const rows = {};
+const muted = new Set(), solo = new Set();
+const visible = new Set();   // 👁 でピアノロールに重ねて表示するチャンネル
+let ct = null, playing = false, loop = true, timer = 0;
+let notes = {};            // 再生中の曲の音符位置（parseMML の notes）
+
+let currentCh = 'p1';      // 左の一覧で選んでいるチャンネル（ピアノロールと入力欄で共通）
+
+for (const ch of CHANNELS) {
+  // 左の一覧の項目
+  const tab = document.createElement('div');
+  tab.className = 'chtab' + (ch === MAIN ? ' main' : '');
+  tab.style.setProperty('--c', CH_COLOR[ch]);
+  tab.innerHTML = `<b>${ch}${ch === MAIN ? ' ★メイン' : ''} <span class="dot">●</span></b><small>${LABEL[ch]}</small>
+    <div class="btns">${ch === 'wd' || chipOf(ch) === 'wm8' ? '<button class="wavebtn" title="波形（描いて作る・曲の波形を見る）">〰</button>' : ''}<button class="instbtn" title="楽器（このチャンネルで使える楽器を選ぶ・試聴・MML に入れる）">🎛</button><button class="vis" title="ピアノロールに重ねて表示">👁</button><button class="mute" title="ミュート">M</button><button class="solo" title="ソロ">S</button></div>`;
+  tab.onclick = () => selectChannel(ch);
+  $('chlist').append(tab);
+
+  // MML の入力欄（選んだチャンネルの1つだけ表示）
+  const row = document.createElement('div');
+  row.className = 'row' + (ch === MAIN ? ' main' : '');
+  row.innerHTML = `<div class="editor"><div class="hl" aria-hidden="true"></div><textarea spellcheck="false" aria-label="${ch} の MML"></textarea></div>`;
+  $('rows').append(row);
+  const r = rows[ch] = {
+    tab,
+    row,
+    ta: row.querySelector('textarea'),
+    hl: row.querySelector('.hl'),
+    vis: tab.querySelector('.vis'),
+    instBtn: tab.querySelector('.instbtn'),
+    waveBtn: tab.querySelector('.wavebtn'),
+    mute: tab.querySelector('.mute'),
+    solo: tab.querySelector('.solo'),
+    key: null,
+    stale: false,
+  };
+  r.ta.addEventListener('input', () => {
+    song[ch] = r.ta.value;
+    parseDirty = true;
+    r.stale = true;
+    if (roll.edit?.ch === ch) roll.closeEdit('MML を直接書き換えたので、打ち込みを閉じました');
+    roll.forgetHistory(ch);            // 書き換えた直後は位置がずれるので、鳴らし直すまで光らせない
+    highlight(ch, null);
+    grow(r.ta);
+    updateMeta();
+    saveWork();
+    schedule();
+    renderInst();             // マクロを書き足したら「この曲のマクロ」に出す（変わったときだけ作り直す）
+    if (waveFormat(ch)) renderWave();
+  });
+  r.ta.addEventListener('click', () => showCursor(ch));
+  r.ta.addEventListener('keyup', e => { if (e.key.startsWith('Arrow')) showCursor(ch); });
+  r.mute.onclick = e => { e.stopPropagation(); toggle(muted, ch); applyMutes(); };
+  r.instBtn.onclick = e => { e.stopPropagation(); togglePop('instPop', ch); };
+  if (r.waveBtn) r.waveBtn.onclick = e => { e.stopPropagation(); togglePop('wavePop', ch); };
+  r.solo.onclick = e => { e.stopPropagation(); toggle(solo, ch); applyMutes(); };
+  // 👁：ピアノロールに重ねて表示する（複数選べる。押してもチャンネルは切り替わらない）
+  r.vis.onclick = e => {
+    e.stopPropagation();
+    toggle(visible, ch);
+    r.vis.classList.toggle('on', visible.has(ch));
+    roll.setGhosts([...visible]);
+  };
+}
+
+// チャンネルを選ぶ：一覧の印、入力欄、ピアノロールを一緒に切り替える
+function selectChannel(ch) {
+  currentCh = ch;
+  for (const c of CHANNELS) {
+    rows[c].tab.classList.toggle('on', c === ch);
+    rows[c].row.hidden = c !== ch;
+  }
+  grow(rows[ch].ta);            // 隠れている間は高さが測れないので、表示したときに合わせる
+  rows[ch].key = null;
+  highlight(ch, null);
+  roll.setChannel(ch);
+  renderInst();
+  renderWave();
+}
+
+// 表示の切り替え：'roll'（ピアノロール）／'mml'（MML のコード）を同じ場所に出す。選んだ表示はブラウザに覚えておく
+const VIEW_KEY = 'chiptune.view';
+let currentView = null;
+function setView(view) {
+  if (view !== 'mml') view = 'roll';
+  const from = currentView;
+  currentView = view;
+  const pane = $('mainpane');
+  pane.classList.remove('view-roll', 'view-mml');
+  pane.classList.add('view-' + view);
+  for (const b of pane.querySelectorAll('.viewtabs button')) b.classList.toggle('on', b.dataset.view === view);
+  if (view === 'mml') { grow(rows[currentCh].ta); rows[currentCh].key = null; highlight(currentCh, null); fitRoll(); }
+  else { fitRoll(); roll.relayout(); }          // 隠れていた間は描けないので、出したときに高さを合わせて描き直す
+  try { localStorage.setItem(VIEW_KEY, view); } catch {}
+  // 切り替えたら、選んでいた位置へ移動してハイライト
+  if (from === 'mml' && view === 'roll') revealInRoll();
+  if (from === 'roll' && view === 'mml') revealInMML();
+}
+
+// MML → ロール：入力欄でカーソルを置いた音符をピアノロールで選び、見える位置へ（入力欄を触っていなければ動かさない）
+function revealInRoll() {
+  const ch = currentCh;
+  if (!mmlCursor || mmlCursor.ch !== ch) return;
+  if (parseDirty) analyze();
+  const n = noteAtTextPos(lastParse?.notes[ch], rows[ch].ta.selectionStart ?? mmlCursor.pos);
+  if (n) roll.focusNote(n);
+}
+
+// ロール → MML：ピアノロールで選んだ音符を入力欄で選択・ハイライトし、その行が見えるようにスクロール
+function revealInMML() {
+  const ch = currentCh, n = roll.selectedNote();
+  if (!n || parseDirty) return;
+  const r = rows[ch], ta = r.ta;
+  ta.focus({ preventScroll: true });
+  ta.setSelectionRange(n.from, n.to);
+  r.key = null;
+  highlight(ch, n);
+  const mark = r.hl.querySelector('mark'), box = $('rows');
+  if (mark) box.scrollTop += mark.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3;
+  $('cursor').textContent = `選択：${noteLabel(ch, n, ta.value)} → ${where(n.tick)}`;
+  mmlCursor = { ch, pos: n.from };
+}
+for (const b of document.querySelectorAll('.viewtabs button')) b.onclick = () => setView(b.dataset.view);
+
+// ページをスクロールしなくても1画面に収まるように、表示中の枠の高さを決める。
+// ロール表示ならピアノロール、MML 表示なら入力欄の枠（長い MML は枠の中でスクロール）。
+// 変えるのはウィンドウの大きさを変えたとき・表示を切り替えたときだけ（打ち込み中に動かないように）
+function fitRoll() {
+  const fit = (el, below) => {
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    return Math.max(220, Math.floor(window.innerHeight - top - below)) + 'px';
+  };
+  const sc = roll.scroller, rowsEl = $('rows');
+  if (sc.offsetParent) sc.style.height = fit(sc, 26 /* 案内の行 */ + 8 /* 枠 */ + 22 /* カーソル行 */ + 16 /* 余白 */);
+  if (rowsEl.offsetParent) rowsEl.style.height = fit(rowsEl, 22 /* カーソル行 */ + 16 /* 余白 */);
+}
+addEventListener('resize', fitRoll);
+function grow(ta) { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }
+function growAll() { for (const ch of CHANNELS) { grow(rows[ch].ta); rows[ch].key = null; highlight(ch, null); } }
+addEventListener('resize', growAll);
+
+function setSong(s, { file, name, version = null, chips: c = null }) {
+  roll.closeEdit();
+  roll.forgetHistory();
+  song = { ...EMPTY, ...s };
+  chips = resolveChips(song, c);
+  applyChips();
+  for (const ch of CHANNELS) { rows[ch].ta.value = song[ch]; rows[ch].stale = true; }
+  cur.file = file;
+  cur.version = version;
+  cur.savedText = snapshot(song, chips);
+  $('name').value = name;
+  growAll();
+  updateMeta();
+  saveWork();
+  if (playing) play();
+  else analyze();
+  renderInst();
+  renderWave();
+}
+
+// ---- 曲の保存・複製・切り替え ----
+let statusTimer = 0;
+function status(msg, err = false) {
+  clearTimeout(statusTimer);
+  $('status').textContent = msg;
+  $('status').classList.toggle('err', err);
+  if (!err) statusTimer = setTimeout(() => { $('status').textContent = ''; }, 4000);
+}
+
+function updateMeta() {
+  const dirty = isDirty();
+  $('dirty').textContent = dirty ? '● 未保存' : cur.file ? '保存済み' : '';
+  document.title = `${$('name').value || '無題'}${dirty ? ' ●' : ''} — チップチューン`;
+  renderSelect();
+}
+
+function renderSelect() {
+  const sel = $('songs');
+  const group = (label, items) => {
+    const g = document.createElement('optgroup');
+    g.label = label;
+    g.append(...items);
+    return g;
+  };
+  const files = songList.map(s => new Option(s.name, 'file:' + s.name, false, s.name === cur.file));
+  if (!files.length) { const o = new Option('（まだありません）', ''); o.disabled = true; files.push(o); }
+  sel.replaceChildren(
+    ...(cur.file ? [] : [new Option('（ファイルに未保存）', '', false, true)]),
+    group('保存した曲（songs/）', files),
+    group('デモ', DEMOS.map(([label], i) => new Option(label, 'demo:' + i))),
+  );
+}
+
+async function api(method, name, body, headers = {}) {
+  const url = '/api/songs' + (name === undefined ? '' : '/' + encodeURIComponent(name));
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body && JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw Object.assign(new Error(data?.error || `${res.status} ${res.statusText}`), { status: res.status, data });
+  return data;
+}
+
+async function refreshList() {
+  try {
+    songList = await api('GET');
+  } catch {
+    songList = [];
+    status('曲の一覧を読めません。サーバーを python3 serve.py で起動してください', true);
+  }
+  renderSelect();
+}
+
+const channelsOf = s => Object.fromEntries(CHANNELS.map(ch => [ch, s[ch] ?? '']));
+
+async function afterSaved(name, msg, version = null) {
+  cur.file = name;
+  cur.version = version;
+  cur.savedText = snapshot(song, chips);
+  $('name').value = name;
+  await refreshList();
+  updateMeta();
+  saveWork();
+  status(msg);
+}
+
+async function saveSong() {
+  const name = $('name').value.trim();
+  if (!name) { status('曲名を入れてください', true); $('name').focus(); return; }
+  if (name !== cur.file && songList.some(s => s.name === name)
+      && !confirm(`「${name}」はすでにあります。上書きしますか？`)) return;
+  // 開いている曲を上書きするときは、開いたときの版を付ける。別のところで保存されていたら 409 が返る
+  const guard = name === cur.file && cur.version ? { 'If-Match': cur.version } : {};
+  try {
+    let r;
+    try {
+      r = await api('PUT', name, { channels: channelsOf(song), chips }, guard);
+    } catch (e) {
+      if (e.status !== 409 || !guard['If-Match']) throw e;
+      const ok = confirm(`「${name}」は、この画面で開いたあとに別のところで保存されています。\n\nOK：この画面の内容で上書きする（別のところで保存した内容は消えます）\nキャンセル：保存しない（曲の一覧から開き直すと、新しい版を読めます）`);
+      if (!ok) { status('保存をやめました。新しい版は、曲の一覧から開き直すと読めます', true); return; }
+      r = await api('PUT', name, { channels: channelsOf(song), chips });
+    }
+    await afterSaved(r.name, `「${r.name}」を保存しました`, r.version);
+  } catch (e) {
+    status('保存できませんでした：' + e.message, true);
+  }
+}
+
+async function dupSong() {
+  const base = ($('name').value.trim() || cur.file || '無題').replace(/ のコピー( \d+)?$/, '');
+  await refreshList();
+  let name = `${base} のコピー`;
+  for (let k = 2; songList.some(s => s.name === name); k++) name = `${base} のコピー ${k}`;
+  try {
+    const r = await api('PUT', name, { channels: channelsOf(song), chips }, { 'If-None-Match': '*' });
+    await afterSaved(r.name, `「${r.name}」として複製保存しました（以後はこちらを編集）`, r.version);
+  } catch (e) {
+    status('複製保存できませんでした：' + e.message, true);
+  }
+}
+
+// 新規：ひな形を選ぶ画面を出す。選んだひな形は次に開いたときも選んだ状態にする
+const TEMPLATE_KEY = 'chiptune.template';
+function newSong() {
+  if (isDirty() && !confirm('保存していない変更があります。破棄して新しい曲を作りますか？')) return;
+  let last = DEFAULT_TEMPLATE;
+  try { last = localStorage.getItem(TEMPLATE_KEY) || DEFAULT_TEMPLATE; } catch {}
+  if (!TEMPLATES.some(t => t.id === last)) last = DEFAULT_TEMPLATE;
+  $('tplList').replaceChildren(...TEMPLATES.map(t => {
+    const l = document.createElement('label');
+    l.innerHTML = '<input type="radio" name="tpl"><span><b></b><small></small><small class="chips"></small></span>';
+    const r = l.querySelector('input');
+    r.value = t.id;
+    r.checked = t.id === last;
+    l.querySelector('b').textContent = t.label;
+    l.querySelector('small').textContent = t.desc;
+    l.querySelector('.chips').textContent = '音源：' + normalizeChips(t.chips).map(e => {
+      const { id, count } = parseChip(e);
+      const c = CHIPS.find(x => x.id === id);
+      return c.maxChannels ? `${c.name}×${count}` : c.name;
+    }).join(' + ');
+    l.ondblclick = () => $('newDlg').close('ok');
+    return l;
+  }));
+  $('newDlg').returnValue = '';
+  $('newDlg').showModal();
+  $('tplOk').focus();
+}
+$('newDlg').addEventListener('close', () => {
+  if ($('newDlg').returnValue !== 'ok') return;
+  const id = $('tplList').querySelector('input:checked')?.value;
+  const t = TEMPLATES.find(x => x.id === id);
+  if (!t) return;
+  try { localStorage.setItem(TEMPLATE_KEY, t.id); } catch {}
+  setSong(t.channels, { file: null, name: '', chips: t.chips });
+  $('name').focus();
+  status(`新しい曲（${t.label}）です。曲名を入れて「保存」してください`);
+});
+
+async function openSong(value) {
+  if (!value) return;
+  if (isDirty() && !confirm('保存していない変更があります。破棄して開きますか？')) { renderSelect(); return; }
+  if (value.startsWith('demo:')) {
+    const [label, s] = DEMOS[+value.slice(5)];
+    setSong(s, { file: null, name: label });
+    status(`${label} を開きました（保存すると songs/ に入ります）`);
+    return;
+  }
+  const name = value.slice(5);
+  try {
+    const d = await api('GET', name);
+    setSong(d.channels, { file: d.name, name: d.name, version: d.version, chips: d.chips });
+    status(`「${d.name}」を開きました`);
+  } catch (e) {
+    status('開けませんでした：' + e.message, true);
+    renderSelect();
+  }
+}
+
+$('songs').onchange = e => openSong(e.target.value);
+$('name').oninput = () => { updateMeta(); saveWork(); };
+$('name').onkeydown = e => { if (e.key === 'Enter') saveSong(); };
+$('new').onclick = newSong;
+$('save').onclick = saveSong;
+$('dup').onclick = dupSong;
+
+// ---- 音符のハイライト ----
+function highlight(ch, note) {
+  const r = rows[ch];
+  const key = note ? `${note.from}:${note.to}` : '';
+  if (r.key === key) return;
+  r.key = key;
+  const t = r.ta.value;
+  if (!note) { r.hl.textContent = t + '\n'; return; }
+  const ls = t.lastIndexOf('\n', note.from - 1) + 1;
+  let le = t.indexOf('\n', note.to);
+  if (le < 0) le = t.length;
+  r.hl.innerHTML = esc(t.slice(0, ls))
+    + '<span class="line">' + esc(t.slice(ls, note.from))
+    + '<mark>' + esc(t.slice(note.from, note.to)) + '</mark>'
+    + esc(t.slice(note.to, le)) + '</span>'
+    + esc(t.slice(le)) + '\n';
+}
+function clearHighlights() {
+  for (const ch of CHANNELS) {
+    highlight(ch, null);
+    rows[ch].tab.classList.remove('sounding');
+  }
+}
+
+// tick 以前に始まった最後の音符。notes は tick 順なので二分探索
+function lastStarted(list, tick) {
+  if (!list) return null;
+  let lo = 0, hi = list.length - 1, idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid].tick <= tick) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return idx >= 0 ? list[idx] : null;
+}
+// tick に鳴っている音符（無ければ null）
+function activeNote(list, tick) {
+  const n = lastStarted(list, tick);
+  return n && tick < n.end ? n : null;
+}
+
+// ---- 位置の表示 ----
+const TPQ = wholeTicks / 4;      // 拍（4分音符）。小節の長さ ticksPerBar は曲の拍子 M3/4 などで変わる
+let lastTick = null;       // 最後に受け取った再生位置（ライブ編集で今いる小節から鳴り直すのに使う）
+let mmlCursor = null;      // 入力欄で最後にカーソルを置いた場所 { ch, pos }（ロールに切り替えたときの移動先）
+
+const where = tick => `${Math.floor(tick / ticksPerBar) + 1}小節 ${Math.floor((tick % ticksPerBar) / TPQ) + 1}拍目`;
+const lineOf = (t, pos) => t.slice(0, pos).split('\n').length;
+const noteLabel = (ch, n, t) => `${ch}「${t.slice(n.from, n.to).trim()}」${lineOf(t, n.from)}行目`;
+
+// 入力欄のカーソルにある音符が、曲のどこで鳴るか（ループで複数か所になることもある）
+function notesAtCursor(ch) {
+  const pos = rows[ch].ta.selectionStart;
+  const list = parseMML(song).notes[ch] || [];
+  return list.filter(n => n.from <= pos && pos <= n.to);
+}
+function placesText(hits) {
+  const places = [...new Set(hits.map(n => where(n.tick)))];
+  return places.slice(0, 6).join(' / ') + (places.length > 6 ? ` ほか${places.length - 6}か所` : '');
+}
+function showCursor(ch) {
+  const ta = rows[ch].ta;
+  mmlCursor = { ch, pos: ta.selectionStart };
+  const hits = notesAtCursor(ch);
+  $('cursor').textContent = hits.length
+    ? `カーソル：${noteLabel(ch, hits[0], ta.value)} → ${placesText(hits)}`
+    : `カーソル：${ch} ${lineOf(ta.value, ta.selectionStart)}行目（音符ではない）`;
+}
+// ---- 再生 ----
+function toggle(set, ch) { set.has(ch) ? set.delete(ch) : set.add(ch); }
+function applyMutes() {
+  for (const ch of CHANNELS) {
+    rows[ch].mute.classList.toggle('on', muted.has(ch));
+    rows[ch].solo.classList.toggle('on', solo.has(ch));
+    ct?.mute(ch, muted.has(ch) || (solo.size > 0 && !solo.has(ch)));
+  }
+}
+
+function showErrors(errors) { $('errors').textContent = errors.length ? errors.join('\n') : ''; }
+
+// 今の MML を解析して、エラー表示とピアノロールを更新する
+function analyze() {
+  const r = parseMML(song);
+  lastParse = r;
+  parseDirty = false;
+  setTicksPerBar(r.barTicks);      // 小節の表示・打ち込みを曲の拍子に合わせる
+  showErrors(r.errors);
+  roll.setSong(r);
+  return r;
+}
+
+// 再生中に書き換えたら、入力が止まって 400ms 後に頭から鳴らし直す
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    if (playing) play(barStart(lastTick));     // 今いる小節の頭から鳴り直す
+    else analyze();
+  }, 400);
+}
+
+async function ensureCt() {
+  if (!ct) {
+    ct = new Chiptune();
+    await ct.init();
+    ct.setVolume(+$('vol').value);
+    ct.onPosition = p => {
+      const bar = Math.floor(p.tick / ticksPerBar) + 1, bars = Math.ceil(p.length / ticksPerBar);
+      $('prog').style.width = p.length ? (p.tick / p.length * 100) + '%' : '0';
+      $('pos').textContent = p.playing ? `${bar} / ${bars}小節` : '停止中';
+      roll.setPlayhead(p.playing ? Math.max(0, p.tick - 1) : null);
+      updateWaveNow(p.playing ? Math.max(0, p.tick - 1) : null);
+      if (!p.playing) {
+        clearHighlights();
+        if (playing && !loop) { playing = false; $('play').classList.remove('on'); }
+        return;
+      }
+      const tick = Math.max(0, p.tick - 1);      // p.tick は「次に処理する tick」
+      lastTick = tick;
+      for (const ch of CHANNELS) {
+        const n = rows[ch].stale ? null : activeNote(notes[ch], tick);
+        highlight(ch, n);
+        rows[ch].tab.classList.toggle('sounding', !!n);    // 一覧に「鳴っている」印
+      }
+    };
+    applyMutes();
+  }
+  return ct;
+}
+
+// from：開始位置（tick）。途中からでも、それまでの音量・音色・テンポを反映した状態で始まる
+async function play(from = 0) {
+  await ensureCt();
+  const r = ct.play(song, { loop, from, chips });
+  lastParse = r;
+  parseDirty = false;
+  setTicksPerBar(r.barTicks);
+  notes = r.notes;
+  roll.setSong(r);
+  for (const ch of CHANNELS) { rows[ch].stale = false; rows[ch].key = null; }
+  showErrors(r.errors);
+  playing = true;
+  $('play').classList.add('on');
+}
+
+function stop() { ct?.stop(); playing = false; $('play').classList.remove('on'); clearHighlights(); roll.setPlayhead(null); }
+
+$('play').onclick = () => play();
+$('stop').onclick = stop;
+$('loop').onclick = () => { loop = !loop; $('loop').classList.toggle('on', loop); ct?.setLoop(loop); };
+$('vol').oninput = e => ct?.setVolume(+e.target.value);
+
+addEventListener('keydown', e => {
+  if (e.ctrlKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); saveSong(); }
+});
+
+// ---- 音源チップ（曲ごとに使うものを選ぶ） ----
+function renderChips() {
+  $('chipopts').replaceChildren(...CHIPS.map(c => {
+    const count = chipCount(chips, c.id);
+    const l = document.createElement('label');
+    l.innerHTML = '<input type="checkbox"><span><b></b><small></small></span>';
+    const cb = l.querySelector('input');
+    cb.checked = count > 0;
+    cb.disabled = !!c.required;
+    l.querySelector('b').textContent = c.name + (c.required ? '（必ず使う）' : '');
+    const names = c.maxChannels ? `${c.channels[0].id}〜${c.channels.at(-1).id}` : c.channels.map(x => x.id).join(' ');
+    l.querySelector('small').textContent = `${c.label}　${names}`;
+    cb.onchange = () => setChip(c.id, cb.checked ? (c.defaultChannels ?? 1) : 0);
+    // チャンネル数を選ぶチップ：使っているときだけ数の選択を出す
+    if (c.maxChannels && count) {
+      const sel = document.createElement('select');
+      sel.title = '使うチャンネル数（多いほど 1ch あたりの音は小さい）';
+      for (let n = 1; n <= c.maxChannels; n++) sel.append(new Option(`${n}ch`, n, false, n === count));
+      sel.onchange = () => setChip(c.id, +sel.value);
+      l.querySelector('span').append(sel);
+    }
+    return l;
+  }));
+  $('chipsum').textContent = normalizeChips(chips).map(e => {
+    const { id, count } = parseChip(e);
+    const c = CHIPS.find(x => x.id === id);
+    return c.maxChannels ? `${c.name}×${count}` : c.name;
+  }).join(' + ');
+}
+
+// 使うチップのチャンネルだけ一覧に出す。外したチャンネルの 👁・M・S は解除
+function applyChips() {
+  const use = new Set(chipChannels(chips));
+  for (const ch of CHANNELS) {
+    rows[ch].tab.hidden = !use.has(ch);
+    if (use.has(ch)) continue;
+    visible.delete(ch); muted.delete(ch); solo.delete(ch);
+    rows[ch].vis.classList.remove('on');
+  }
+  roll.setGhosts([...visible]);
+  applyMutes();
+  renderChips();
+  if (!use.has(currentCh)) selectChannel(MAIN);
+}
+
+// チップを付ける・外す・チャンネル数を変える（count = 0 で外す）。消えるチャンネルに MML があれば確認してから消す
+function setChip(id, count) {
+  const next = withChip(chips, id, count);
+  const keep = new Set(chipChannels(next));
+  const lost = CHIPS.find(c => c.id === id).channels.map(x => x.id).filter(ch => !keep.has(ch));
+  const used = lost.filter(ch => (song[ch] ?? '').trim());
+  if (used.length && !confirm(`${used.join('・')} の MML が消えます。よろしいですか？`)) { renderChips(); return; }
+  for (const ch of lost) {
+    if (!song[ch]) continue;
+    if (roll.edit?.ch === ch) roll.closeEdit('音源を外したので、打ち込みを閉じました');
+    song[ch] = '';
+    rows[ch].ta.value = '';
+    roll.forgetHistory(ch);
+    rows[ch].stale = true;
+    highlight(ch, null);
+  }
+  chips = resolveChips(song, next);
+  applyChips();
+  updateMeta();
+  saveWork();
+  if (playing) play(barStart(lastTick));
+  else analyze();
+  renderInst();
+  renderWave();
+}
+
+// 開き閉じ：開くと「－」。開いているかはブラウザに覚えておく
+const CHIPS_OPEN_KEY = 'chiptune.chipsOpen';
+$('chipsbox').addEventListener('toggle', () => {
+  $('chipsbox').querySelector('.mark').textContent = $('chipsbox').open ? '－' : '＋';
+  try { localStorage.setItem(CHIPS_OPEN_KEY, $('chipsbox').open ? '1' : ''); } catch {}
+});
+try { if (localStorage.getItem(CHIPS_OPEN_KEY)) $('chipsbox').open = true; } catch {}
+
+// ---- 🎛 楽器（プリセット） ----
+let userPresets = [];      // 登録した楽器（presets.json）
+let instKey = null;        // 一覧を作ったときの状態（変わっていなければ作り直さない）
+const PREVIEW_NOTE = { tri: 48, noi: 5, saw: 45 };   // 楽器に試聴の音が無いとき・向いていないチャンネルのとき
+
+// 曲の中のマクロのうち、音符を含まない（楽器として使える）もの
+function songInstruments() {
+  return songMacros(song).filter(m => {
+    const r = parseMML({ p1: m.body });
+    return !r.errors.length && !r.notes.p1?.length;
+  }).map(m => ({ name: m.name, label: m.name, body: m.body }));
+}
+
+function instOf(value) {
+  const kind = value?.slice(0, 1), name = value?.slice(2);
+  const list = { b: BUILTIN, u: userPresets, s: songInstruments() }[kind];
+  return list?.find(p => p.name === name) ?? null;
+}
+
+// 一覧：このチャンネル向け → ほかの楽器 → 登録した楽器 → この曲のマクロ
+function renderInst() {
+  const macros = songMacros(song);
+  const key = [currentCh, JSON.stringify(userPresets), ...macros.map(m => `${m.name}=${m.body}`)].join('\n');
+  if (key === instKey) return;
+  instKey = key;
+  const sel = $('instSel'), keep = sel.value;
+  const opt = (p, kind) => new Option(p.label && p.label !== p.name ? `${p.label}　$${p.name}` : `$${p.name}`, `${kind}:${p.name}`);
+  const group = (label, items) => {
+    const g = document.createElement('optgroup');
+    g.label = label;
+    g.append(...items);
+    return g;
+  };
+  // このチャンネルで使える楽器だけ（用意した楽器はこのチャンネル向け、登録した楽器・曲のマクロはこのチャンネルで読めるもの）
+  const usable = instrumentsFor(currentCh, { user: userPresets, song: songInstruments() });
+  const groups = [
+    group(`${currentCh} 向けの楽器`, usable.builtin.map(p => opt(p, 'b'))),
+    group('登録した楽器（presets.json）', usable.user.map(p => opt(p, 'u'))),
+    group('この曲のマクロ', usable.song.map(p => opt(p, 's'))),
+  ];
+  sel.replaceChildren(...groups.filter(g => g.children.length));
+  $('instCh').textContent = currentCh;
+  $('instPop').style.setProperty('--c', CH_COLOR[currentCh]);
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  else pickInst();
+}
+
+// 一覧で選んだ楽器の中身と名前を欄に出す
+function pickInst() {
+  const p = instOf($('instSel').value);
+  if (!p) return;
+  $('instBody').value = p.body;
+  $('instName').value = p.name;
+  instMsg('');
+}
+
+function instMsg(text, warn = false) {
+  $('instMsg').textContent = text;
+  $('instMsg').classList.toggle('warn', warn);
+}
+
+// 欄の内容（書き換えたもの）を楽器として扱う。試聴の音は、向いているチャンネルなら楽器のもの
+function currentInst() {
+  const base = instOf($('instSel').value);
+  const ch = currentCh;
+  let note = base?.note != null && (!base.for || base.for.includes(ch)) ? base.note : PREVIEW_NOTE[ch] ?? 72;
+  if (ch === 'noi' ? note > 15 : note <= 15) note = PREVIEW_NOTE[ch] ?? 72;
+  return { name: $('instName').value.trim(), body: $('instBody').value.replace(/\s+/g, ' ').trim(), note };
+}
+
+// 楽器の中身として使えるか（読めない・音符を含むものは不可）。問題があれば理由
+function instProblem(p) {
+  if (!p.body) return '中身が空です';
+  const { errors } = previewSetup(p, currentCh);
+  if (errors.length) return errors[0];
+  if (parseMML({ [currentCh]: p.body }).notes[currentCh]?.length) return '楽器の中身に音符は入れられません';
+  return null;
+}
+
+async function previewInst() {
+  const p = currentInst(), problem = instProblem(p);
+  if (problem) return instMsg(problem, true);
+  await ensureCt();
+  ct.preview(currentCh, p.note, { setup: previewSetup(p, currentCh).setup, seconds: 0.6 });
+  instMsg('');
+}
+
+function insertInst() {
+  const p = currentInst(), ch = currentCh;
+  if (!/^[A-Za-z_]\w*$/.test(p.name)) return instMsg('名前は英字・数字・_ で付けてください', true);
+  const problem = instProblem(p);
+  if (problem) return instMsg(problem, true);
+  const pos = mmlCursor?.ch === ch ? mmlCursor.pos : null;
+  const r = insertPreset(song, ch, p, pos);
+  if (roll.edit?.ch === ch) roll.closeEdit('楽器を入れたので、打ち込みを閉じました');
+  setChannelText(ch, r.text);
+  const end = r.callAt + r.name.length + 1;
+  rows[ch].ta.setSelectionRange(r.callAt, end);
+  mmlCursor = { ch, pos: end };
+  const place = pos == null ? '最初の行の頭' : 'カーソル位置';
+  instMsg({
+    added: `${ch} の${place}に $${r.name} を入れ、定義を足しました`,
+    exists: `${ch} の${place}に $${r.name} を入れました（定義は曲にあるものを使用）`,
+    renamed: `同じ名前で中身が違う定義があるので、$${r.name} として入れました`,
+  }[r.defined]);
+  renderInst();
+}
+
+async function registerInst() {
+  const p = currentInst();
+  if (!PRESET_NAME.test(p.name)) return instMsg('登録する名前は英小文字で始まる英小文字・数字・_（31文字まで）', true);
+  if (BUILTIN.some(b => b.name === p.name)) return instMsg(`$${p.name} は用意した楽器の名前なので、別の名前にしてください`, true);
+  const problem = instProblem(p);
+  if (problem) return instMsg(problem, true);
+  if (userPresets.some(u => u.name === p.name) && !confirm(`登録した楽器 $${p.name} を、この中身で上書きしますか？`)) return;
+  try {
+    const res = await fetch('/api/presets/' + encodeURIComponent(p.name), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: p.name, note: p.note, body: p.body }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  } catch (e) {
+    return instMsg('登録できませんでした：' + e.message, true);
+  }
+  await loadPresets();
+  $('instSel').value = 'u:' + p.name;
+  instMsg(`$${p.name} を登録しました（presets.json）`);
+}
+
+async function loadPresets() {
+  try {
+    const res = await fetch('/api/presets');
+    userPresets = res.ok ? await res.json() : [];
+  } catch {
+    userPresets = [];
+  }
+  renderInst();
+}
+
+// ---- ポップアップ（楽器 🎛・波形 〰）：チャンネルのタブのボタンで、そのタブの横に出す（外をクリックすると閉じる） ----
+const POPS = {
+  instPop: { btn: 'instBtn', render: () => renderInst() },
+  wavePop: { btn: 'waveBtn', render: () => { renderWave(); waveEditor.draw(); } },
+};
+const popCh = {};                 // ポップアップ → 開いているチャンネル
+function togglePop(id, ch) {
+  const pop = $(id);
+  if (pop.matches(':popover-open') && popCh[id] === ch) { pop.hidePopover(); return; }
+  if (ch !== currentCh) selectChannel(ch);
+  popCh[id] = ch;
+  pop.style.setProperty('--c', CH_COLOR[ch]);
+  pop.showPopover();
+  POPS[id].render();
+  placePop(id);
+}
+function placePop(id) {
+  const pop = $(id), ch = popCh[id];
+  if (!pop.matches(':popover-open') || !ch) return;
+  const r = rows[ch].tab.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth;
+  const left = r.right + 8 + w <= innerWidth ? r.right + 8 : Math.max(8, innerWidth - w - 8);
+  pop.style.left = left + 'px';
+  pop.style.top = Math.max(8, Math.min(r.top, innerHeight - h - 8)) + 'px';
+}
+for (const [id, def] of Object.entries(POPS)) {
+  $(id).addEventListener('toggle', e => {
+    const open = e.newState === 'open';
+    for (const ch of CHANNELS) rows[ch][def.btn]?.classList.toggle('on', open && ch === popCh[id]);
+    if (!open) popCh[id] = null;
+  });
+  addEventListener('resize', () => placePop(id));
+  document.querySelector('.leftcol').addEventListener('scroll', () => placePop(id));
+}
+$('instPopClose').onclick = () => $('instPop').hidePopover();
+$('wavePopClose').onclick = () => $('wavePop').hidePopover();
+$('instSel').onchange = pickInst;
+$('instPlay').onclick = previewInst;
+$('instInsert').onclick = insertInst;
+$('instSave').onclick = registerInst;
+$('instBody').onkeydown = e => { if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); previewInst(); } };
+$('instBody').addEventListener('input', () => { if ($('toneDlg').open) loadTone(); });
+
+// ---- 🎚 音色エディタ（🎛 楽器の中身の欄を、グラフとつまみで編集する） ----
+// 中身の欄 → 値（parseTone）→ 画面。画面を触ったら 値 → 中身の欄（toneToMML）。試聴・MML に入れる・登録は 🎛 楽器のものを使う
+const NOTE_NAMES = ['c', 'c+', 'd', 'd+', 'e', 'f', 'f+', 'g', 'g+', 'a', 'a+', 'b'];
+let tone = {};                 // 編集中の値（parseTone の形）
+let toneKept = {};             // チェックを外した並びを覚えておく（付け直したときに戻す）
+const envEditors = {};
+
+for (const [k, def] of Object.entries(ENVELOPES)) {
+  const sec = document.createElement('section');
+  sec.className = 'tonesec';
+  sec.innerHTML = `<header><label><input type="checkbox"> ${def.label}（@${{ venv: 'v', denv: 'd', penv: 'p', arp: 'a' }[k]}{…}）</label><small>${def.help}</small></header>
+    <canvas></canvas>
+    <div class="tonectl"><span>長さ</span><button data-d="-1">−</button><input type="number" min="1" max="128"><button data-d="1">＋</button><output></output><span class="shapes"></span></div>`;
+  $('toneEnvs').append(sec);
+  const on = sec.querySelector('input[type=checkbox]'), len = sec.querySelector('input[type=number]');
+  const ed = envEditors[k] = { sec, on, len, out: sec.querySelector('output') };
+  ed.bars = new BarEditor(sec.querySelector('canvas'), {
+    min: def.min, max: def.max, color: { venv: '#7fffd4', denv: '#ffd54f', penv: '#ffab40', arp: '#b388ff' }[k],
+    onChange: (values, done) => { tone[k] = values; on.checked = true; toneChanged(done); },
+  });
+  on.onchange = () => {
+    if (on.checked) tone[k] = toneKept[k] ?? (k === 'venv' ? [15] : [0]);
+    else { toneKept[k] = tone[k]; delete tone[k]; }
+    renderTone();
+    toneChanged(true);
+  };
+  const setLen = n => { tone[k] = resize(tone[k] ?? toneKept[k] ?? [], n); on.checked = true; renderTone(); toneChanged(true); };
+  len.onchange = () => setLen(+len.value);
+  for (const b of sec.querySelectorAll('button[data-d]')) b.onclick = () => setLen((tone[k]?.length ?? 0) + +b.dataset.d);
+  const shapes = sec.querySelector('.shapes');
+  for (const [name, values] of Object.entries(def.shapes)) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => { tone[k] = values.slice(); on.checked = true; renderTone(); toneChanged(true); };
+    shapes.append(b);
+  }
+}
+
+// 試聴する高さ：C2〜C7（noi・smp は段の番号）
+function renderToneNotes(ch) {
+  const sel = $('toneNote'), keep = sel.value;
+  const opts = ch === 'noi' ? Array.from({ length: 16 }, (_, v) => [v, `n${v}`])
+    : ch === 'smp' ? Array.from({ length: 16 }, (_, v) => [v, `速さ ${v}`])
+    : Array.from({ length: 61 }, (_, i) => [36 + i, `${NOTE_NAMES[(36 + i) % 12]}${Math.floor((36 + i) / 12) - 1}`]);
+  sel.replaceChildren(...opts.map(([v, l]) => new Option(l, v)));
+  const def = ch === 'noi' ? 5 : ch === 'smp' ? 15 : currentInst().note ?? 72;
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : String(def);
+  if (!sel.value) sel.value = String(opts[Math.floor(opts.length / 2)][0]);
+}
+
+function loadTone() {
+  const ch = currentCh;
+  const r = parseTone($('instBody').value, ch);
+  tone = r.tone;
+  toneKept = {};
+  $('toneMsg').textContent = r.errors.length ? `読めない部分があります（${r.errors[0]}）。編集すると、その部分は消えます` : '';
+  renderTone();
+}
+
+function renderTone() {
+  const ch = currentCh;
+  $('toneCh').textContent = `${ch}（${LABEL[ch]}）で試聴・編集`;
+  // 音色（@0〜）
+  const opts = dutyOptions(ch);
+  $('toneDutySec').querySelector('header').hidden = false;
+  $('toneDutyHelp').textContent = opts ? '' : 'このチャンネルには @0〜 の音色の選択がありません';
+  $('toneDutyOn').disabled = !opts;
+  $('toneDuty').disabled = !opts;
+  $('toneDuty').replaceChildren(...(opts ?? []).map(([v, l]) => new Option(l, v)));
+  $('toneDutyOn').checked = !!opts && tone.duty != null;
+  if (opts && tone.duty != null) $('toneDuty').value = String(tone.duty);
+  $('toneDutySec').classList.toggle('off', !$('toneDutyOn').checked);
+  // ビブラート・余韻
+  const vib = tone.vib && tone.vib[1] ? tone.vib : null;
+  $('toneVibOn').checked = !!vib;
+  const [d, dp, sp] = vib ?? toneKept.vib ?? [20, 15, 9];
+  $('toneVibDelay').value = d; $('toneVibDepth').value = dp; $('toneVibSpeed').value = sp ?? 8;
+  $('toneVibDelayOut').textContent = `${d} フレーム（${(d / 60).toFixed(2)} 秒）`;
+  $('toneVibDepthOut').textContent = `${dp} セント`;
+  $('toneVibSpeedOut').textContent = `1 周 ${sp ?? 8} フレーム（${(60 / (sp ?? 8)).toFixed(1)} 回/秒）`;
+  $('toneRelOn').checked = tone.rel != null;
+  const rel = tone.rel ?? toneKept.rel ?? 2;
+  $('toneRel').value = rel;
+  $('toneRelOut').textContent = rel ? `${rel} フレームごとに 1 下げる` : 'すぐ切る';
+  $('toneVibSec').classList.toggle('off', !vib && tone.rel == null);
+  // グラフ
+  for (const [k, ed] of Object.entries(envEditors)) {
+    // チャンネルを選ぶ並び（デューティの推移は矩形波だけ。CORE-4 は 0〜3、EX-6 は 0〜7）
+    const chs = ENVELOPES[k].channels;
+    ed.sec.hidden = !!chs && !chs.includes(ch);
+    if (k === 'denv') ed.bars.max = ch === 'p1' || ch === 'p2' ? 3 : 7;
+    const values = tone[k] ?? toneKept[k] ?? [];
+    ed.on.checked = !!tone[k]?.length;
+    ed.sec.classList.toggle('off', !ed.on.checked);
+    ed.len.value = values.length || 1;
+    ed.out.textContent = `${values.length} フレーム（${(values.length / 60).toFixed(2)} 秒）${ENVELOPES[k].unit ? ' ・ ' + ENVELOPES[k].unit : ''}`;
+    ed.bars.set(values);
+  }
+  $('toneMML').textContent = toneToMML(tone) || '（設定なし）';
+}
+
+let toneTimer = 0;
+function toneChanged(done) {
+  $('instBody').value = toneToMML(tone);
+  $('toneMML').textContent = $('instBody').value || '（設定なし）';
+  if (done) { renderTone(); if ($('toneAuto').checked) { clearTimeout(toneTimer); toneTimer = setTimeout(previewTone, 60); } }
+}
+
+async function previewTone() {
+  const ch = currentCh;
+  await ensureCt();
+  const { setup, errors } = previewSetup({ body: $('instBody').value }, ch);
+  if (errors.length) { $('toneMsg').textContent = errors[0]; return; }
+  ct.preview(ch, +$('toneNote').value, { setup, seconds: +$('toneLen').value });
+}
+
+$('toneDutyOn').onchange = () => {
+  if ($('toneDutyOn').checked) tone.duty = +$('toneDuty').value || 0;
+  else delete tone.duty;
+  renderTone(); toneChanged(true);
+};
+$('toneDuty').onchange = () => { tone.duty = +$('toneDuty').value; renderTone(); toneChanged(true); };
+const vibInput = done => () => {
+  tone.vib = [+$('toneVibDelay').value, +$('toneVibDepth').value, +$('toneVibSpeed').value];
+  renderTone(); toneChanged(done);
+};
+for (const id of ['toneVibDelay', 'toneVibDepth', 'toneVibSpeed']) { $(id).oninput = vibInput(false); $(id).onchange = vibInput(true); }
+$('toneVibOn').onchange = () => {
+  if ($('toneVibOn').checked) tone.vib = toneKept.vib ?? [+$('toneVibDelay').value, +$('toneVibDepth').value, +$('toneVibSpeed').value];
+  else { toneKept.vib = tone.vib; delete tone.vib; }
+  renderTone(); toneChanged(true);
+};
+$('toneRel').oninput = () => { tone.rel = +$('toneRel').value; renderTone(); toneChanged(false); };
+$('toneRel').onchange = () => { tone.rel = +$('toneRel').value; renderTone(); toneChanged(true); };
+$('toneRelOn').onchange = () => {
+  if ($('toneRelOn').checked) tone.rel = toneKept.rel ?? +$('toneRel').value;
+  else { toneKept.rel = tone.rel; delete tone.rel; }
+  renderTone(); toneChanged(true);
+};
+$('tonePlay').onclick = previewTone;
+$('toneOpen').onclick = () => {
+  renderToneNotes(currentCh);
+  loadTone();
+  $('toneDlg').showModal();
+  for (const ed of Object.values(envEditors)) ed.bars.draw();        // 開いてから大きさが決まるので描き直す
+};
+$('toneClose').onclick = () => $('toneDlg').close();
+$('toneDlg').addEventListener('close', () => instMsg('音色エディタの内容が 🎛 楽器の中身の欄に入っています。「▶ 試聴」「MML に入れる」「登録」できます'));
+
+// ---- 〰 波形を描く（wd・w1〜w8 を選んでいるときだけ出す） ----
+const waveEditor = new WaveEditor($('waveCanvas'), () => { $('waveSel').value = ''; waveMsg(''); });
+
+// チャンネルの波形の形式。WD-1：64 段・0〜63（長さは固定） ／ WaveMem：選んだ長さ・0〜15
+function waveFormat(ch) {
+  if (ch === 'wd') return { chip: 'wd1', len: 64, max: 63 };
+  if (chipOf(ch) === 'wm8') return { chip: 'wm8', len: +$('waveLen').value, max: 15 };
+  return null;
+}
+
+function waveMsg(text, warn = false) {
+  $('waveMsg').textContent = text;
+  $('waveMsg').classList.toggle('warn', warn);
+}
+
+// チャンネルに合わせて表示を切り替え、曲の中で @w{…} を含むマクロを「読み込む」の一覧に
+function renderWave() {
+  const fmt = waveFormat(currentCh);
+  if (!fmt) { if ($('wavePop').matches(':popover-open')) $('wavePop').hidePopover(); return; }
+  $('waveCh').textContent = currentCh;
+  $('waveLenRow').hidden = fmt.chip !== 'wm8';
+  $('waveFmt').textContent = fmt.chip === 'wd1' ? 'WD-1 64段' : `WaveMem ${fmt.len}段`;
+  // 形式が変わったら（WD-1 ⇔ WaveMem）正弦波から描き直す
+  if (waveEditor.max !== fmt.max) waveEditor.set(SHAPES.sine.make(fmt.len, fmt.max), fmt.max);
+  const sel = $('waveSel'), keep = sel.value;
+  const items = songMacros(song).filter(m => waveFromMML(m.body));
+  sel.replaceChildren(
+    new Option(items.length ? '曲の波形を読み込む…' : '（曲に @w{…} の波形はありません）', ''),
+    ...items.map(m => new Option(`$${m.name}`, m.name)),
+  );
+  if (items.some(m => m.name === keep)) sel.value = keep;
+}
+
+$('waveShapes').replaceChildren(...Object.values(SHAPES).map(s => {
+  const b = document.createElement('button');
+  b.textContent = s.label;
+  b.title = `${s.label}波から描き始める`;
+  b.onclick = () => {
+    const fmt = waveFormat(currentCh);
+    if (!fmt) return;
+    waveEditor.set(s.make(fmt.len, fmt.max), fmt.max);
+    $('waveSel').value = '';
+    waveMsg('');
+  };
+  return b;
+}));
+
+// WaveMem の長さを変えたら、今の波形を引き伸ばす・縮める
+$('waveLen').onchange = () => {
+  const fmt = waveFormat(currentCh);
+  if (fmt?.chip !== 'wm8') return;
+  waveEditor.set(resample(waveEditor.wave, fmt.len), fmt.max);
+  $('waveFmt').textContent = `WaveMem ${fmt.len}段`;
+};
+
+$('waveSel').onchange = () => {
+  const fmt = waveFormat(currentCh);
+  const m = songMacros(song).find(x => x.name === $('waveSel').value);
+  const w = fmt && m && waveFromMML(m.body, { len: fmt.chip === 'wd1' ? 64 : null, max: fmt.max });
+  if (!w) return;
+  if (fmt.chip === 'wm8') {
+    const opt = [...$('waveLen').options].find(o => +o.value === w.length);
+    if (!opt) $('waveLen').append(new Option(w.length));
+    $('waveLen').value = String(w.length);
+    $('waveFmt').textContent = `WaveMem ${w.length}段`;
+  }
+  waveEditor.set(w, fmt.max);
+  $('waveName').value = m.name;
+  waveMsg(`$${m.name} の波形を読み込みました`);
+};
+
+$('wavePlay').onclick = async () => {
+  const ch = currentCh;
+  if (!waveFormat(ch)) return;
+  await ensureCt();
+  const { setup } = previewSetup({ body: `${waveToMML(waveEditor.wave)} @0 @v{15} @r1` }, ch);
+  ct.preview(ch, 69, { setup, seconds: 0.6 });
+};
+
+$('waveInsert').onclick = () => {
+  const name = $('waveName').value.trim(), ch = currentCh;
+  if (!waveFormat(ch)) return;
+  if (!/^[A-Za-z_]\w*$/.test(name)) return waveMsg('名前は英字・数字・_ で付けてください', true);
+  const pos = mmlCursor?.ch === ch ? mmlCursor.pos : null;
+  const r = insertPreset(song, ch, { name, body: waveToMML(waveEditor.wave) }, pos);
+  if (roll.edit?.ch === ch) roll.closeEdit('波形を入れたので、打ち込みを閉じました');
+  setChannelText(ch, r.text);
+  const end = r.callAt + r.name.length + 1;
+  rows[ch].ta.setSelectionRange(r.callAt, end);
+  mmlCursor = { ch, pos: end };
+  const place = pos == null ? '最初の行の頭' : 'カーソル位置';
+  waveMsg({
+    added: `${ch} の${place}に $${r.name} を入れ、定義を足しました`,
+    exists: `${ch} の${place}に $${r.name} を入れました（同じ波形の定義が曲にあります）`,
+    renamed: `$${name} は別の中身で使われているので、$${r.name} として入れました`,
+  }[r.defined]);
+  renderWave();
+  renderInst();
+};
+
+// 波形の設定イベントの名前：マクロで呼んでいれば $名前、@w{…} を直接書いていれば「波形」
+function waveLabel(ch, e) {
+  const m = e.from == null ? null : /^\$(\w+)/.exec((song[ch] ?? '').slice(e.from));
+  return m ? `$${m[1]}` : '波形';
+}
+
+// ロールの波形の印をクリック：その波形を「＋ 波形」に出す
+function showWaveMark(ch, m) {
+  const fmt = waveFormat(ch);
+  if (ch !== currentCh || !fmt) return;
+  const w = waveFromMML(waveToMML(m.event.value), { len: fmt.chip === 'wd1' ? 64 : null, max: fmt.max });
+  if (!w) return;
+  if (fmt.chip === 'wm8') {
+    if (![...$('waveLen').options].some(o => +o.value === w.length)) $('waveLen').append(new Option(w.length));
+    $('waveLen').value = String(w.length);
+    $('waveFmt').textContent = `WaveMem ${w.length}段`;
+  }
+  if (popCh.wavePop !== ch || !$('wavePop').matches(':popover-open')) togglePop('wavePop', ch);
+  waveEditor.set(w, fmt.max);
+  const name = m.label.startsWith('$') ? m.label.slice(1) : '';
+  $('waveSel').value = [...$('waveSel').options].some(o => o.value === name) ? name : '';
+  if (name) $('waveName').value = name;
+  waveMsg(`${m.label}（${Math.floor(m.tick / ticksPerBar) + 1}小節目から）の波形です`);
+}
+
+// 再生中、選んでいるチャンネル（wd・w1〜w8）で今鳴っている波形の名前を「＋ 波形」の見出しに出す
+let waveNowText = '';
+function updateWaveNow(tick) {
+  let text = '';
+  if (tick != null && lastParse && waveFormat(currentCh)) {
+    let last = null;
+    for (const e of lastParse.events) {
+      if (e.tick > tick) break;
+      if (e.ch === currentCh && e.type === 'wave') last = e;
+    }
+    if (last) text = `いま ${waveLabel(currentCh, last)}`;
+  }
+  if (text !== waveNowText) { waveNowText = text; $('waveNow').textContent = text; }
+}
+
+
+
+// ---- 起動 ----
+const work = loadWork();
+song = { ...EMPTY, ...work.song };
+for (const ch of CHANNELS) rows[ch].ta.value = song[ch];
+cur.file = work.file ?? null;
+cur.savedText = work.savedText ?? '';
+chips = resolveChips(song, work.chips);
+// 前の形の比べる文字列は今の形に直す（直さないと「変更あり」と誤る）。
+// 前の形：MML だけの配列（p1〜saw の順） ／ [MML の配列, チップ]
+try {
+  const old = JSON.parse(cur.savedText);
+  const list = Array.isArray(old) && (typeof old[0] === 'string' ? old : Array.isArray(old[0]) ? old[0] : null);
+  if (list) {
+    const set = Object.fromEntries(CHANNELS.map((ch, i) => [ch, list[i] ?? '']));
+    cur.savedText = snapshot(set, Array.isArray(old[1]) ? old[1] : undefined);
+  }
+} catch {}
+applyChips();
+cur.version = work.version ?? null;
+$('name').value = work.name ?? '';
+selectChannel('p1');
+setView((() => { try { return localStorage.getItem(VIEW_KEY); } catch { return null; } })());
+requestAnimationFrame(fitRoll);    // 文字の読み込みなどで位置が決まってからもう一度合わせる
+growAll();
+updateMeta();
+analyze();
+await refreshList();
+await loadPresets();
+// ブラウザに残っていた作業の元の版と、保存されている版が違えば（別のところで保存された）、最初から警告しておく
+if (cur.file) {
+  try {
+    const d = await api('GET', cur.file);
+    if (snapshot(d.channels, d.chips) === cur.savedText) {
+      cur.version = d.version;
+    } else {
+      cur.version = 'stale';      // 保存するときに必ず 409 になり、上書きの確認が出る
+      status(`「${cur.file}」は、この画面の元になった版のあとに別のところで保存されています。このまま保存すると上書きになります（曲の一覧から開き直すと新しい版を読めます）`, true);
+    }
+    saveWork();
+  } catch {}
+}
+if (work.restored) {
+  saveWork();
+  status('前に編集していた内容を復元しました。曲名を入れて「保存」してください', true);
+}
+</script>
+</body>
+</html>

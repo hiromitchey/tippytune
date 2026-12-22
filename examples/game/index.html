@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ゲームで使う例 — チップチューン</title>
+<style>
+  :root { --bg:#12121a; --panel:#1c1c28; --line:#2e2e40; --fg:#e8e8f0; --dim:#8a8aa0; --acc:#7fffd4; --warn:#ff5c8a; --main:#ffd54f; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:14px/1.6 system-ui, sans-serif; }
+  main { max-width:760px; margin:0 auto; display:grid; gap:14px; }
+  h1 { font-size:18px; margin:0; }
+  p { margin:0; color:var(--dim); }
+  a { color:var(--acc); }
+  button { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:8px 14px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--dim); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.primary { background:var(--acc); color:#000; border-color:var(--acc); font-weight:bold; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  label { color:var(--dim); display:flex; gap:6px; align-items:center; }
+  select { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+
+  /* ゲーム画面のつもりの枠。拍に合わせて四角が光る */
+  .screen { position:relative; height:220px; border:1px solid var(--line); border-radius:10px; background:#0b0b12; overflow:hidden; display:grid; place-items:center; }
+  .beat { width:64px; height:64px; border-radius:10px; background:#2b2b3e; transition:transform .08s, background .08s; }
+  .beat.on { background:var(--main); transform:scale(1.25); }
+  .beat.bar { background:var(--warn); }
+  .hud { position:absolute; left:12px; top:10px; font-family:ui-monospace, monospace; color:var(--dim); }
+  .hud b { color:var(--fg); }
+  .status { position:absolute; left:12px; bottom:10px; right:12px; color:var(--acc); font-size:13px; }
+  .status.err { color:var(--warn); }
+
+  pre { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; overflow-x:auto; font:12.5px/1.5 ui-monospace, Consolas, monospace; }
+  code { color:var(--fg); }
+</style>
+</head>
+<body>
+<main>
+  <h1>ゲームで使う例</h1>
+  <p>作曲ツールで作った曲を、ゲームから鳴らすお手本です。このページのスクリプト（下にも同じものを載せています）をゲームにコピーして使えます。<a href="../../">← 作曲ツールへ</a></p>
+
+  <section class="screen" aria-label="ゲーム画面の例">
+    <div class="hud">曲 <b id="title">—</b> ／ <b id="pos">停止中</b></div>
+    <div class="beat" id="beat"></div>
+    <div class="status" id="status">「ゲームスタート」を押すと鳴ります（ブラウザは、クリックなどの操作の中でしか音を出せません）</div>
+  </section>
+
+  <div class="row">
+    <button class="primary" id="start">▶ ゲームスタート（道中の曲）</button>
+    <label>道中の曲 <select id="stage"></select></label>
+  </div>
+  <div class="row">
+    <button id="boss" disabled>👾 ボス登場（ボス曲に切り替え）</button>
+    <button id="climax" disabled>🔥 ボスの最高潮へ（21小節目から）</button>
+    <button id="fade" disabled>🌙 フェードアウトして止める</button>
+    <button id="stop" disabled>■ すぐ止める</button>
+    <label>音量 <input id="vol" type="range" min="0" max="1" step="0.05" value="0.7"></label>
+  </div>
+
+  <pre><code id="source"></code></pre>
+</main>
+
+<script type="module" id="example">
+// ---------------------------------------------------------------
+// ゲームから曲を鳴らす例
+//   ・音源：chiptune-studio の src/ をゲームにコピーして import する（ここでは ../../src/）
+//   ・曲　：songs/曲名.json をコピーして fetch する（ここでは ../../songs/）
+//   ・file:// では鳴らない。ローカルサーバー（python3 serve.py など）で開く
+// ---------------------------------------------------------------
+import { Chiptune } from '../../src/index.js';
+let barTicks = 192;      // 今の曲の1小節の tick（拍子 M3/4 なら 144）。play の戻り値で分かる
+
+const $ = id => document.getElementById(id);
+const STAGE_SONGS = ['1面', 'ハウスファンク', '音源めぐり'];
+const BOSS_SONG = 'ボス';
+
+const bgm = new Chiptune();
+let ready = false;
+const cache = new Map();          // 読み込んだ曲（同じ曲は2回読まない）
+
+// 曲の JSON を読む：{ name, channels, chips }
+async function loadSong(name) {
+  if (!cache.has(name)) {
+    const res = await fetch(`../../songs/${encodeURIComponent(name)}.json`);
+    if (!res.ok) throw new Error(`曲「${name}」を読めません（${res.status}）`);
+    cache.set(name, await res.json());
+  }
+  return cache.get(name);
+}
+
+// 最初のクリックの中で1回だけ音源を準備する（自動再生の制限のため）
+async function ensureReady() {
+  if (ready) return;
+  await bgm.init();
+  bgm.setVolume(+$('vol').value);
+  // 再生位置は 1/60 秒ごとに届く。演出（拍で光らせる・HUD）に使える
+  bgm.onPosition = ({ tick, length, playing }) => onBeat(tick, length, playing);
+  ready = true;
+}
+
+// 曲を鳴らす。fromBar を指定するとその小節から（音色・音量・テンポはその時点の状態で始まる）
+async function playSong(name, { fromBar = 1, loop = true } = {}) {
+  await ensureReady();
+  const song = await loadSong(name);
+  fading = false;
+  bgm.setVolume(+$('vol').value);
+  const r = bgm.play(song.channels, { chips: song.chips, loop, fromBar });
+  if (r.errors.length) console.warn(name, r.errors);
+  barTicks = r.barTicks;
+  $('title').textContent = name;
+}
+
+// フェードアウトして止める（setVolume を少しずつ下げる）。
+// requestAnimationFrame はタブが裏にあると止まるので、時間は setTimeout と経過時間で測る
+let fading = false;
+async function fadeOut(seconds = 1.5) {
+  if (!ready) return;
+  fading = true;
+  const start = +$('vol').value, t0 = performance.now();
+  while (fading) {
+    const k = Math.min(1, (performance.now() - t0) / (seconds * 1000));
+    bgm.setVolume(start * (1 - k));
+    if (k >= 1) break;
+    await new Promise(r => setTimeout(r, 30));
+  }
+  if (!fading) return;              // 途中で別の曲を鳴らした
+  bgm.stop();
+  bgm.setVolume(start);             // 次に鳴らすときのために戻す
+  fading = false;
+}
+
+// ---- 画面（ゲーム側の演出の例） ----
+let lastBeat = -1;
+function onBeat(tick, length, playing) {
+  if (!playing) { $('pos').textContent = '停止中'; $('beat').className = 'beat'; lastBeat = -1; return; }
+  const beat = Math.floor(tick / 48);           // 4分音符 = 48 tick
+  const bar = Math.floor(tick / barTicks) + 1;
+  $('pos').textContent = `${bar} / ${Math.ceil(length / barTicks)}小節`;
+  if (beat !== lastBeat) {
+    lastBeat = beat;
+    $('beat').className = 'beat on' + (tick % barTicks < 48 ? ' bar' : '');     // 小節の頭は赤、ほかの拍は黄色
+    setTimeout(() => { $('beat').className = 'beat'; }, 90);
+  }
+}
+
+function status(text, err = false) {
+  $('status').textContent = text;
+  $('status').classList.toggle('err', err);
+}
+
+async function run(action) {
+  try { await action(); }
+  catch (e) { status(e.message, true); }
+  for (const id of ['boss', 'climax', 'fade', 'stop']) $(id).disabled = !ready;
+}
+
+for (const name of STAGE_SONGS) $('stage').append(new Option(name, name));
+$('start').onclick = () => run(async () => { await playSong($('stage').value); status(`道中：「${$('stage').value}」を再生中（* の位置からループ）`); });
+$('boss').onclick = () => run(async () => { await playSong(BOSS_SONG); status('ボス登場：ボス曲に切り替えました'); });
+$('climax').onclick = () => run(async () => { await playSong(BOSS_SONG, { fromBar: 21 }); status('ボスの最高潮：21小節目から鳴らしています'); });
+$('fade').onclick = () => run(async () => { status('フェードアウト中…'); await fadeOut(); status('止めました'); });
+$('stop').onclick = () => run(async () => { fading = false; bgm.stop(); status('止めました'); });
+$('vol').oninput = () => { if (ready && !fading) bgm.setVolume(+$('vol').value); };
+
+// 下の枠に、このスクリプトをそのまま表示する（コピー用）
+$('source').textContent = $('example').textContent.trim();
+</script>
+</body>
+</html>

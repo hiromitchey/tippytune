@@ -1,0 +1,5 @@
+*.tmp
+__pycache__/
+*:Zone.Identifier
+presets.json
+bach/

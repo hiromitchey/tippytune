@@ -1,0 +1,11 @@
+{
+  "name": "インベンション ト長調",
+  "channels": {
+    "e1": "; e1：右手。ト長調のインベンション（2 声）。bach/ の解析データで測ったバッハの数字に寄せてある\n; 小節：1 主題 ／ 2 左手がまねる ／ 3-4 つなぎ（ニ長調へ）／ 5-6 ニ長調の主題 ／ 7-8 下りるゼクエンツ（ホ短調へ）\n;        9-10 ホ短調の主題 ／ 11-12 反行 ／ 13-14 上るゼクエンツ ／ 15-16 主題が戻る ／ 17-18 ニ音の保続 ／ 19 最後の主題 ／ 20 終止\nT96\n$harpsi = @3 @v{15 12 10 9 8 7 7 6 6 5} @r1\n$harpsi V15 q8\nO4 g8 b16 >d16 g8 f+16 e16 d16 c16 <b16 a16 b8 g8\nO4 b16 >c16 d16 <b16 a4 g4 f+16 g16 a16 f+16\nO4 b16 a16 g16 f+16 g8 b8 a16 g16 f+16 e16 f+8 a8\nO4 g16 f+16 e16 d16 e8 g8 f+16 e16 d16 c+16 f+8 d8\nO5 d8 f+16 a16 >d8 c+16 <b16 a16 g16 f+16 e16 f+8 d8\nO5 f+16 g16 a16 f+16 e4 d4 c+16 d16 e16 c+16\nO5 e4 c8 <a8 b4 >d4\nO5 c4 <a8 f+8 g4 b4\nO4 e8 g16 b16 >e8 d16 c16 <b16 a16 g16 f+16 g8 e8\nO4 g4 f+8 e8 d8 e8 b4\nO5 d8 <b16 g16 d8 e16 f+16 g16 a16 b16 >c16 <b8 >d8\nO5 e8 c16 <a16 e8 f+16 g16 a16 b16 >c16 d16 c8 e8\nO5 d16 e16 f+16 g16 a8 f+8 e16 f+16 g16 a16 b8 g8\nO5 f+16 g16 a16 b16 >c8 <a8 b16 a16 g16 f+16 a8 f+8\nO5 g8 b16 >d16 g8 f+16 e16 d16 c16 <b16 a16 b8 g8\nO4 b16 >c16 d16 <b16 a4 g4 f+16 g16 a16 f+16\nO4 b16 >c16 d16 e16 f+16 g16 a16 b16 a16 g16 f+16 e16 d16 c16 <b16 a16\nO4 g16 a16 b16 >c16 d16 e16 f+16 g16 f+16 e16 d16 c16 <b16 a16 g16 f+16\nO4 g8 b16 >d16 g8 f+16 e16 d16 c16 <b16 a16 b8 g8\nO4 g8 b16 >d16 g4 f+8 a8 g4",
+    "saw": "; saw：左手。主題のまね、対主題（8 分と 4 分）、ゼクエンツのベース、ニ音の保続\n$harpsilow = @v{15 12 10 9 8 7 7 6} @r1\n$harpsilow V28 q8\nr1\nO3 g8 b16 >d16 g8 f+16 e16 d16 c16 <b16 a16 b8 g8\nO3 g4 e4 c4 d4\nO3 b4 a4 g4 a4\nO4 f+16 g16 a16 f+16 e4 d4 c+16 d16 e16 c+16\nO4 d8 f+16 a16 >d8 c+16 <b16 a16 g16 f+16 e16 f+8 d8\nO4 c16 <e16 g16 e16 e16 f+16 g16 a16 g16 b16 >d16 <b16 b16 a16 g16 f+16\nO3 a16 c16 e16 c16 c16 d16 e16 f+16 e16 g16 b16 g16 g16 f+16 e16 d16\nO3 g16 a16 b16 g16 f+4 e4 d16 e16 f+16 d16\nO3 e8 g16 b16 >e8 d16 c16 <b16 a16 g16 f+16 g8 e8\nO3 b4 g4 e4 d4\nO4 c4 <g4 f+4 a4\nO3 b16 a16 g16 f+16 d8 >d8 c16 <b16 a16 g16 e8 g8\nO4 d16 e16 f+16 g16 a8 f+8 g16 f+16 e16 d16 f+8 d8\nO3 b16 >c16 d16 <b16 a4 g4 f+16 g16 a16 f+16\nO3 g8 b16 >d16 g8 f+16 e16 d16 c16 <b16 a16 b8 g8\nO3 d1\nO3 d2 d2\nO3 b16 >c16 d16 <b16 a4 g4 f+16 g16 a16 f+16\nO3 g4 d4 <d4 g4"
+  },
+  "chips": [
+    "core",
+    "ex6"
+  ]
+}

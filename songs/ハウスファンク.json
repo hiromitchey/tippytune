@@ -1,0 +1,37 @@
+{
+  "name": "ハウスファンク",
+  "channels": {
+    "p1": "; リード（CORE-4 矩形波）：B（13〜20小節）でリフ、C（21〜28小節）でのびやかなメロディ\nT124\n$lead = @1 @v{15 13 12 11 10} @r1\n[r1]4\n*\n[r1]8\n$lead V12 q7 O5 L16\n[r8 e g a8 r g >c8 <a r g e r8   r8 d e g8 r e a4 r4]4\n; C：Fmaj7 → Em7 → Dm9 → E7\n$lead2 = @2 @v{12 14 15 14 13 12} @r2 @m18,15,9\n$lead2 V11 q8 O5 L16\na4. g8 e4 c4 | b4. a8 g4 e4 | a4 f8 e8 f4 a4 | g+2 b4 >d4<\nO5 a4. g8 e4 c4\nO5 b4. a8 g4 e4\nO5 a4 f8 e8 f4 a4\nO5 g+2 b2\n[r1]4",
+    "p2": "; ディレイ：p1 のリフを付点8分遅らせて小さく\n$lead V5 q7\n[r1]4\n*\n[r1]8\n{p1 13-20 >8.}\n$lead2 V5 q8\n{p1 21-28 >8.}\n[r1]4",
+    "tri": "",
+    "noi": "; ハイハット・クラップ（CORE-4 ノイズ）\n$c = @v{6 3 1 0} n0\n$h = @v{9 7 5 4 3 2 1 0} n1\n$cl = @v{15 13 10 8 6 4 3 2 1 0} n6\nV12\n; イントロ：クラップなし\n[L16 $c $c L8 $h $c $h L16 $c $c L8 $h $c $h]4\n*\n; A・B：2・4拍目にクラップ、裏拍にオープンハイハット\n[L16 $c $c L8 $h $cl $h L16 $c $c L8 $h $cl $h]16\n; C：7 小節は同じ、最後の小節でクラップの 16 分連打（だんだん大きく）\n[L16 $c $c L8 $h $cl $h L16 $c $c L8 $h $cl $h]7\nL16 V7 $cl $cl $cl $cl V9 $cl $cl $cl $cl V12 $cl $cl $cl $cl V15 $cl $cl $cl $cl V12\n; ブレイク：8分のハイハットだけ\n[L8 $c $h $c $h $c $h $c $h]4",
+    "e1": "",
+    "e2": "",
+    "saw": "; ベース（EX-6 のこぎり波）：16分のシンコペーションとオクターブ\n$bass = @v{15 13 11 9 8 7 6} @r1\n$bass V30 q6 O2 L16\n; Am7 と D9 を 1小節ずつ\n[a8 r a >a <r g a r a8 >a <r e g r   d8 r d >d <r c d r d8 >d <r a c r]2\n*\n[a8 r a >a <r g a r a8 >a <r e g r   d8 r d >d <r c d r d8 >d <r a c r]8\n; C：F → E → D → E\n[f8 r f >f <r e f r f8 >f <r c e r   e8 r e >e <r d e r e8 >e <r b d r   d8 r d >d <r c d r d8 >d <r a c r   e8 r e >e <r d e r e8 >e <r g+ b r]2\n; ブレイク：ベースは休み\n[r1]4",
+    "wd": "",
+    "w1": "",
+    "w2": "",
+    "w3": "",
+    "w4": "",
+    "w5": "",
+    "w6": "",
+    "w7": "",
+    "w8": "",
+    "s1": "",
+    "s2": "",
+    "s3": "",
+    "f1": "; コード 上（FM-6 エレピ）：裏に入るスタブ\n@3 V13 q5 O4 L16\n[r1]4\n*\n@3 V13 q5 L16\n[r8 g8 r g r8 r8 g8 r g r8   r8 f+8 r f+ r8 r8 f+8 r f+ r8]8\n; C：トランペット（音色 @7）で刺す。Fmaj7 → Em7 → Dm9 → E7\n@7 V14 q4 L16\n[r8. a r8 a8 r a r8 a8 r8   r8. b r8 b8 r b r8 b8 r8   r8. f r8 f8 r f r8 f8 r8   r8. b r8 b8 r b r8 b8 r8]2\n; ブレイク：エレピに戻してのばす\n@3 V13 q8 L1 [g f+]2",
+    "f2": "; コード 中\n@3 V13 q5 O4 L16\n[r1]4\n*\n@3 V13 q5 L16\n[r8 e8 r e r8 r8 e8 r e r8   r8 e8 r e r8 r8 e8 r e r8]8\n; C：トランペット（音色 @7）で刺す。Fmaj7 → Em7 → Dm9 → E7\n@7 V14 q4 L16\n[r8. e r8 e8 r e r8 e8 r8   r8. g r8 g8 r g r8 g8 r8   r8. e r8 e8 r e r8 e8 r8   r8. g+ r8 g+8 r g+ r8 g+8 r8]2\n; ブレイク：エレピに戻してのばす\n@3 V13 q8 L1 [e e]2",
+    "f3": "; コード 下\n@3 V13 q5 O4 L16\n[r1]4\n*\n@3 V13 q5 L16\n[r8 c8 r c r8 r8 c8 r c r8   r8 c8 r c r8 r8 c8 r c r8]8\n; C：トランペット（音色 @7）で刺す。Fmaj7 → Em7 → Dm9 → E7\n@7 V14 q4 L16\n[r8. c r8 c8 r c r8 c8 r8   r8. d r8 d8 r d r8 d8 r8   r8. c r8 c8 r c r8 c8 r8   r8. d r8 d8 r d r8 d8 r8]2\n; ブレイク：エレピに戻してのばす\n@3 V13 q8 L1 [c c]2",
+    "f4": "",
+    "f5": "",
+    "f6": "",
+    "smp": "; キック（SMP-1）：4つ打ち\n@0 L4\n[a a a a]4\n*\n[a a a a]16\n; C：最後の小節は頭だけ（クラップの連打を目立たせる）\n[a a a a]7\na r r r\n; ブレイク：キックなし\n[r1]4"
+  },
+  "chips": [
+    "core",
+    "ex6",
+    "fm6",
+    "smp"
+  ]
+}
